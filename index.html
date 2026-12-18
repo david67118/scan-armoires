@@ -29,6 +29,10 @@ header h1{font:800 20px/1 "Red Hat Display",sans-serif;margin:0;flex:1}
 #start div{max-width:440px}
 #camtools{position:absolute;right:10px;bottom:10px;display:flex;gap:8px}
 #camtools button{background:#0b1433d9}
+#toast{position:absolute;left:50%;top:62%;transform:translateX(-50%);background:var(--yel);color:#0b1433;border:0;border-radius:14px;padding:10px 18px;text-align:center;box-shadow:0 6px 24px #0008;min-width:60%}
+#toast b{display:block;font:800 26px/1.1 "Red Hat Display",sans-serif}
+#toast span{font-size:13px}
+#perf{margin-left:auto;flex:none;font-size:13px;color:var(--mute);white-space:nowrap}
 #panel{flex:none;padding:10px 12px calc(env(safe-area-inset-bottom) + 10px);display:grid;gap:10px;max-height:60vh;overflow:auto}
 #status{display:flex;align-items:center;gap:10px;font-weight:500;min-height:24px}
 #meter{flex:none;width:56px;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
@@ -70,7 +74,8 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:10px;padd
 <div id="cam">
   <video id="video" playsinline muted></video>
   <div id="frame"><span>Place la référence dans le cadre</span></div>
-  <div id="camtools"><button id="torch" hidden>Lampe</button><button id="zoom" hidden>Zoom 1×</button></div>
+  <button id="toast" hidden></button>
+  <div id="camtools"><button id="auto">Auto : oui</button><button id="torch" hidden>Lampe</button><button id="zoom" hidden>Zoom 1×</button></div>
   <div id="start"><div>
     <p><b>Un appareil à la fois.</b> Vise sa référence : la page la lit, la vérifie dans le catalogue et te demande de valider avant de passer au suivant.</p>
     <button class="pri" id="go">Démarrer la caméra</button>
@@ -80,7 +85,7 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:10px;padd
 </div>
 
 <div id="panel">
-  <div id="status"><span id="meter"><i></i></span><span id="stxt">Caméra arrêtée</span></div>
+  <div id="status"><span id="meter"><i></i></span><span id="stxt">Caméra arrêtée</span><span id="perf"></span></div>
   <div id="card" hidden>
     <div class="ref" id="cref"></div>
     <div class="small" id="cdes"></div>
@@ -211,7 +216,9 @@ async function initOCR(){
     ]);
     L.textContent='Préparation du moteur de lecture…';
     det=await ort.InferenceSession.create(d);rec=await ort.InferenceSession.create(r);
-    dict=[...k.split('\n'),' '];ready=true;
+    dict=[...k.split('\n'),' '];
+    try{const w=document.createElement('canvas');w.width=640;w.height=128;const x=w.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,640,128);x.fillStyle='#000';x.font='bold 60px sans-serif';x.fillText('MFN716',40,90);await readCanvas(w)}catch(e){}
+    ready=true;
     L.textContent='Moteur de lecture prêt.';
     if(mode==='scan')status("Vise la référence d'un appareil");
   }catch(e){ready=false;L.textContent='Moteur de lecture indisponible : '+((e&&e.message)||e)}
@@ -284,18 +291,18 @@ async function tick(){
   for(let i=0;i<1280;i++)g[i]=(px[i*4]*3+px[i*4+1]*6+px[i*4+2])/10;
   const d=prevThumb?diff(g,prevThumb):99;prevThumb=g;
   if(mode==='cool'){
-    if(!coolThumb||diff(g,coolThumb)>16){mode='scan';recent.length=0;stableN=0;status('Vise la référence suivante')}
+    if(!coolThumb||diff(g,coolThumb)>14){mode='scan';recent.length=0;stableN=0;status('Vise la référence suivante')}
     return;
   }
   if(mode!=='scan'||busy)return;
-  stableN=d<6?stableN+1:0;meter(Math.min(1,stableN/2));
-  if(stableN<2)return;
+  meter(d>14?.25:1);
+  if(d>14)return;
   if(!ready){status('Moteur de lecture en chargement… (saisie manuelle possible)');return}
   busy=true;$('frame').className='busy';
   try{
-    const W=800,H=Math.max(64,Math.ceil(W*r.h/r.w/32)*32);crop.width=W;crop.height=H;
+    const W=640,H=Math.max(64,Math.ceil(W*r.h/r.w/32)*32);crop.width=W;crop.height=H;
     cctx.drawImage(v,r.x,r.y,r.w,r.h,0,0,W,H);enhance(W,H);
-    const res=await readCanvas(crop);
+    const t0=performance.now();const res=await readCanvas(crop);$('perf').textContent='lecture '+((performance.now()-t0)/1000).toFixed(1).replace('.',',')+' s';
     if(mode==='scan')onText(res,g);
   }catch(e){status('Erreur de lecture : '+((e&&e.message)||e))}
   busy=false;if(mode==='scan')$('frame').className='';
@@ -303,7 +310,7 @@ async function tick(){
 function onText(data,g){
   const lines=data.lines&&data.lines.length?data.lines:[{text:data.text||'',score:(data.confidence||0)/100,cx:.5}];
   let best=null;const all=[];
-  for(const l of lines)for(const c of candidates(l.text)){
+  for(const l of lines.filter(l=>Math.abs((l.cx??.5)-.5)<.3))for(const c of candidates(l.text)){
     all.push(c);const m=match(c);if(!m)continue;
     const sc=(m.exact?0:m.dist)+Math.abs((l.cx??.5)-.5)*2;
     if(!best||sc<best.sc)best={m,sc,raw:c,conf:l.score};
@@ -317,7 +324,11 @@ function onText(data,g){
   }
   recent.push(best.m.ref);if(recent.length>4)recent.shift();
   const n=recent.slice(-3).filter(x=>x===best.m.ref).length;
-  if((best.m.exact&&best.conf>=.85)||n>=2)propose({raw:best.raw,ref:best.m.ref,m:best.m},g);
+  const last=row().devices[row().devices.length-1],same=last&&last.ref===best.m.ref&&Date.now()-lastAddT<2500;
+  if((best.m.exact&&best.conf>=.8&&!same)||n>=2){
+    const p={raw:best.raw,ref:best.m.ref,m:best.m};
+    if(state.auto!==false)autoAdd(p,g);else propose(p,g);
+  }
   else status(`${best.m.ref} ? Garde la position…`);
 }
 
@@ -341,15 +352,30 @@ function propose(p,g){
   status(p.m?'Référence trouvée : valide ou corrige':'Référence hors catalogue : vérifie avant de valider');
 }
 function beep(){try{if(!audio)return;const o=audio.createOscillator(),gn=audio.createGain();o.frequency.value=880;gn.gain.value=.15;o.connect(gn).connect(audio.destination);o.start();o.stop(audio.currentTime+.09)}catch(e){}}
-function validate(){
-  const ref=norm($('iref').value);if(!ref){$('iref').focus();return}
-  const m=match(ref);
+function addDevice(refIn,raw,repere,circuit){
+  const ref=norm(refIn),m=match(ref);
   hist.push(JSON.stringify(state));if(hist.length>50)hist.shift();
-  const d={id:'d'+(state.seq++),ref:m?m.ref:ref,lu:prop&&prop.raw?norm(prop.raw):null,type:m&&TYPES[m.type]?m.type:'autre',calibre:calFrom(m),modules:(m&&m.mod)||1,repere:$('irep').value.trim().toUpperCase(),circuit:$('icirc').value.trim(),des:m?m.des:''};
-  row().devices.push(d);lastNewId=d.id;save();render();
+  const d={id:'d'+(state.seq++),ref:m?m.ref:ref,lu:raw?norm(raw):null,type:m&&TYPES[m.type]?m.type:'autre',calibre:calFrom(m),modules:(m&&m.mod)||1,repere:String(repere||'').trim().toUpperCase(),circuit:String(circuit||'').trim(),des:m?m.des:''};
+  row().devices.push(d);lastNewId=d.id;lastAddT=Date.now();save();render();
   beep();try{navigator.vibrate&&navigator.vibrate([30,40,30])}catch(e){}
+  return d;
+}
+let toastT=0,toastId=null,lastAddT=0;
+function toast(d){
+  const t=$('toast');toastId=d.id;
+  t.innerHTML=`<b>✓ ${esc(d.ref)}${d.repere?' · '+esc(d.repere):''}</b><span>Ajouté · toucher pour annuler</span>`;
+  t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>{t.hidden=true;toastId=null},1800);
+}
+function autoAdd(p,g){
+  const d=addDevice(p.ref,p.raw,suggestRep(p.m&&TYPES[p.m.type]?p.m.type:'autre'),'');
+  toast(d);coolThumb=g||prevThumb;mode='cool';$('frame').className='';
+  status(`Ajouté : ${d.ref}${d.repere?' ('+d.repere+')':''}. Passe à l'appareil suivant`);
+}
+function validate(){
+  if(!norm($('iref').value)){$('iref').focus();return}
+  const d=addDevice($('iref').value,prop&&prop.raw,$('irep').value,$('icirc').value);
   $('card').hidden=true;prop=null;document.activeElement&&document.activeElement.blur&&document.activeElement.blur();
-  mode=stream?'cool':'idle';$('frame').className='';meter(0);
+  mode=stream?'cool':'idle';$('frame').className='';meter(0);toast(d);
   status(`Ajouté : ${d.ref}${d.repere?' ('+d.repere+')':''}. Passe à l'appareil suivant`);
 }
 function rescan(){$('card').hidden=true;prop=null;recent.length=0;stableN=0;mode=stream?'scan':'idle';$('frame').className='';status(stream?"Vise la référence d'un appareil":'Caméra arrêtée')}
@@ -368,10 +394,13 @@ async function startCam(){
   if(cap.zoom){zooms=[1,1.5,2,3].filter(z=>z>=cap.zoom.min&&z<=cap.zoom.max);if(zooms.length>1)$('zoom').hidden=false}
   $('start').hidden=true;mode='scan';status(ready?"Vise la référence d'un appareil":'Moteur de lecture en chargement…');
 }
-function loop(){tick().catch(()=>{}).finally(()=>setTimeout(loop,180))}
+function loop(){tick().catch(()=>{}).finally(()=>setTimeout(loop,90))}
 
 /* ---------- événements ---------- */
 $('go').addEventListener('click',startCam);
+$('toast').addEventListener('click',()=>{const r=row(),l=r.devices[r.devices.length-1];if(toastId&&l&&l.id===toastId){hist.push(JSON.stringify(state));r.devices.pop();save();render();status('Annulé : '+l.ref+'. Vise à nouveau');mode=stream?'scan':'idle';recent.length=0}$('toast').hidden=true;toastId=null});
+function autoLabel(){$('auto').textContent='Auto : '+(state.auto===false?'non':'oui')}
+$('auto').addEventListener('click',()=>{state.auto=state.auto===false;save();autoLabel()});
 $('ok').addEventListener('click',validate);
 $('again').addEventListener('click',rescan);
 $('iref').addEventListener('input',()=>{fillCard();const m=match($('iref').value);if(m&&!$('irep').dataset.touched)$('irep').value=suggestRep(m.type)});
@@ -405,7 +434,7 @@ $('catxt').addEventListener('input',e=>{state.catalogue=e.target.value;clearTime
 $('catfile').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;state.catalogue=await f.text();$('catxt').value=state.catalogue;parseCat();save();e.target.value=''});
 
 /* ---------- démarrage ---------- */
-load();parseCat();$('catxt').value=state.catalogue;render();
+load();parseCat();$('catxt').value=state.catalogue;render();autoLabel();
 initOCR();loop();
 }
 </script>
