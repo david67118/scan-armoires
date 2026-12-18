@@ -548,13 +548,22 @@ table.bilan .num { text-align: right; white-space: nowrap; color: var(--muted); 
 #scan-band { position: absolute; inset: 32% 5%; display: flex; outline: 2px solid #65ecff; box-shadow: 0 0 0 500px #00132985; }
 #scan-band span { flex: 1; border-right: 1px dashed white; color: white; text-shadow: 0 1px 3px black; padding: 2px; }
 #scan-plan { overflow: auto; }
-#scan-plan > div { display: grid; grid-template-columns: repeat(18, minmax(32px, 1fr)); gap: 2px; margin: 4px 0; }
+#scan-plan > div { display: grid; grid-template-columns: 26px repeat(18, minmax(32px, 1fr)); gap: 2px; margin: 4px 0; }
 #scan-plan button { background: var(--bg); color: var(--muted); min-height: 40px; border: 1px solid var(--line); border-radius: 4px; font-size: 11px; cursor: pointer; overflow-wrap: anywhere; }
 #scan-plan .target { border-color: var(--blue); }
 #scan-plan .known { background: var(--ok-soft); color: var(--ok); }
 #scan-plan .unknown, #scan-error { background: var(--warn-soft); color: var(--warn); }
 #scan-plan .invalid { border: 2px solid var(--danger); }
 #scan-error:not(:empty) { padding: 8px; }
+#scan.continuous #scan-camera { height: clamp(190px, 38dvh, 390px); }
+#scan.continuous #scan-video { object-fit: contain; }
+#scan.continuous .guided, #scan.continuous #scan-band, #scan:not(.continuous) .continuous-only { display: none; }
+#scan-overlay { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+#scan-review { display: flex; gap: 6px; overflow-x: auto; margin-block: 8px; }
+#scan-review button { padding: 5px; background: var(--warn-soft); border: 1px solid var(--line); border-radius: 6px; color: var(--fg); cursor: pointer; }
+#scan-review img { display: block; width: 140px; }
+#scan-review .checked { background: var(--ok-soft); }
+#scan-plan > div::before { content: attr(data-rail); position: sticky; left: 0; background: var(--surface); align-content: center; }
 @media (max-width: 900px) {
   .dock { max-width: 100%; overflow-x: auto; padding-block: 4px; }
   .dock > * { flex-shrink: 0; }
@@ -570,21 +579,27 @@ table.bilan .num { text-align: right; white-space: nowrap; color: var(--muted); 
 
 <dialog id="scan" aria-labelledby="scan-title">
   <div class="scan-line"><h2 id="scan-title">Scan du coffret</h2><button class="btn" id="scan-close">Fermer</button></div>
-  <p>De face, alignez les séparations des modules sur les pointillés et les références dans la bande. Restez immobile, puis passez à la zone suivante. Rail 1 en haut, module 1 à gauche.</p>
+  <div class="scan-line"><label>Mode de lecture<select id="scan-mode"><option value="auto">Balayage continu</option><option value="grid">Grille guidée</option></select></label></div>
+  <p class="continuous-only">Commencez en haut à gauche. Gardez 3 à 5 appareils de face, logos bleus dans la moitié haute. Balayez lentement vers la droite avec deux appareils en commun. Reprenez chaque rail à gauche. Pour un appareil isolé ou sans trait bleu, utilisez la grille guidée.</p>
+  <p class="guided">De face, cadrez 4 ou 5 modules. Alignez les séparations sur les pointillés et les références sous le logo Hager au centre de la bande. Faites une pause à chaque zone. Rail 1 en haut, module 1 à gauche.</p>
   <div class="scan-line">
     <label>Rail<select id="scan-row"></select></label>
     <label>Début<select id="scan-start"></select></label>
-    <label>Modules cadrés<select id="scan-size"></select></label>
+    <label class="guided">Modules cadrés<select id="scan-size"></select></label>
     <button id="scan-next" class="btn">Suivant →</button>
   </div>
-  <div id="scan-camera"><video id="scan-video" muted playsinline autoplay></video><div id="scan-band"></div></div>
+  <div id="scan-camera"><video id="scan-video" muted playsinline autoplay></video><div id="scan-band"></div><canvas class="continuous-only" id="scan-overlay"></canvas></div>
   <div class="scan-line"><button id="scan-run" class="btn primary">Démarrer</button><button id="scan-retry" class="btn">Effacer la zone</button></div>
   <p id="scan-status" role="status"></p>
   <p id="scan-error" role="alert"></p>
   <strong>Plan 2D · <span id="scan-count"></span></strong>
   <p>Touchez une case pour corriger ou ajouter. En orange : hors catalogue, largeur à vérifier. Ces appareils seront génériques, sans caractéristiques électriques validées.</p>
   <div id="scan-plan"></div>
+  <div id="scan-review"></div>
+  <p id="scan-check" class="note"></p>
+  <button class="btn" type="button" id="scan-verify" hidden>Vérifier la prochaine étiquette</button>
   <form id="scan-edit">
+    <img id="scan-detail" hidden width="240" alt="Marquage de l’appareil sélectionné">
     <div class="scan-line">
       <label>Référence<input id="scan-ref" required maxlength="24" list="scan-refs" autocapitalize="characters" autocomplete="off"></label>
       <datalist id="scan-refs"></datalist>
@@ -6534,7 +6549,8 @@ const scanStatus = txt => $("scan-status").textContent = txt;
 const scanError = txt => $("scan-error").textContent = txt;
 const scanRef = value => value.trim().toUpperCase().replace(/\s/g, "");
 let scanSelection, scanWorker, scanRunning = false, scanSession = 0, scanZone = 0;
-let scanVotes = new Map();
+let scanVotes = new Map(), sweep;
+const continuous = () => $("scan-mode").value === "auto";
 function scanArea() {
   const r = +$("scan-row").value - 1, s = +$("scan-start").value - 1;
   return { r, s, n: Math.min(18 - s, +$("scan-size").value) };
@@ -6553,11 +6569,14 @@ function scanWidth() {
 }
 function editScan(item, r, s) {
   scanSelection = item;
+  $("scan-detail").hidden = !item?.photo;
+  if (item?.photo) $("scan-detail").src = item.photo;
+  else $("scan-detail").removeAttribute("src");
   $("scan-ref").value = item?.ref || "";
   $("scan-r").value = r + 1;
   $("scan-s").value = s + 1;
   $("scan-w").value = item?.w || 1;
-  $("scan-save").textContent = item ? "Modifier" : "Ajouter";
+  $("scan-save").textContent = item?.photo ? "Valider" : item ? "Modifier" : "Ajouter";
   $("scan-delete").disabled = !item;
   scanWidth();
 }
@@ -6567,15 +6586,16 @@ function drawScan() {
   let invalid = false;
   for (let r = 0; r < 4; r++) {
     const line = document.createElement("div");
+    line.dataset.rail = `R${r + 1}`;
     for (let s = 0; s < 18; s++) {
       const item = scanItems.find(p => p.r === r && p.s === s);
       if (!item && scanItems.some(p => p.r === r && p.s < s && p.s + p.w > s)) continue;
       const b = document.createElement("button");
-      b.textContent = item?.ref || s + 1;
+      b.textContent = item ? item.ref || "?" : s + 1;
       b.title = `Rail ${r + 1}, module ${s + 1}` + (item ? ` · ${item.ref}` : "");
       b.setAttribute("aria-label", b.title);
-      b.style.gridColumn = `${s + 1} / span ${Math.min(item?.w || 1, 18 - s)}`;
-      if (inScanArea({ r, s })) b.classList.add("target");
+      b.style.gridColumn = `${s + 2} / span ${Math.min(item?.w || 1, 18 - s)}`;
+      if (continuous() ? r === scanArea().r : inScanArea({ r, s })) b.classList.add("target");
       if (item) {
         b.classList.add(scanCatalog.has(item.ref) ? "known" : "unknown");
         if (s + item.w > 18 || scanItems.some(p => overlaps(item, p))) {
@@ -6591,7 +6611,21 @@ function drawScan() {
     plan.append(line);
   }
   $("scan-count").textContent = `${scanItems.length} appareil(s)` + (invalid ? " · Corrigez les conflits en rouge" : "");
-  $("scan-apply").disabled = !scanItems.length || invalid || scanRunning;
+  const review = $("scan-review");
+  review.replaceChildren();
+  const pending = scanItems.filter(p => p.photo && !p.checked);
+  for (const p of scanItems.filter(p => p.photo).sort((a,b) => a.r - b.r || a.s - b.s)) {
+    const button = document.createElement("button"), image = new Image();
+    image.src = p.photo;
+    image.alt = `Étiquette rail ${p.r + 1} module ${p.s + 1}`;
+    button.append(image, `R${p.r + 1} · M${p.s + 1} · ${p.ref || "?"}${p.checked ? " ✓" : ""}`);
+    button.classList.toggle("checked", !!p.checked);
+    button.onclick = () => { pauseScan(); editScan(p, p.r, p.s); $("scan-ref").focus(); };
+    review.append(button);
+  }
+  $("scan-check").textContent = pending.length ? `${pending.length} étiquette(s) à vérifier. Les propositions combinent lecture et comparaison visuelle avec 9 références types. Vérifiez la référence et la largeur avant validation. « ? » : saisissez la référence ou retirez la détection.` : "";
+  $("scan-verify").hidden = !pending.length || scanRunning;
+  $("scan-apply").disabled = !scanItems.length || invalid || scanRunning || pending.length > 0;
 }
 function resetScanZone() {
   scanZone++; scanVotes.clear();
@@ -6602,7 +6636,12 @@ function resetScanZone() {
     mark.textContent = s + i + 1;
     $("scan-band").append(mark);
   }
-  $("scan-next").disabled = r === 3 && s + n === 18;
+  sweep = { row: r, start: s, tracks: new Map() };
+  scan.classList.toggle("continuous", continuous());
+  $("scan-overlay").width = 0;
+  $("scan-retry").textContent = continuous() ? "Effacer le rail" : "Effacer la zone";
+  $("scan-next").textContent = continuous() ? "Rail suivant" : "Suivant →";
+  $("scan-next").disabled = r === 3 && (continuous() || s + n === 18);
   editScan(null, r, s); drawScan();
   $("scan-plan").scrollLeft = s * 34;
 }
@@ -6619,17 +6658,48 @@ function stopScan() {
   scanWorker?.terminate(); scanWorker = null;
   pauseScan();
 }
+function sharpenScan(ctx) {
+  const { width, height } = ctx.canvas;
+  const image = ctx.getImageData(0, 0, width, height), pixels = image.data;
+  const gray = new Uint8ClampedArray(width * height);
+  for (let i = 0; i < gray.length; i++) {
+    const j = 4 * i;
+    gray[i] = .299 * pixels[j] + .587 * pixels[j + 1] + .114 * pixels[j + 2];
+  }
+  // Accentuer les petits caractères gris sans blanchir le fond des étiquettes.
+  const radius = Math.max(2, Math.round(width / 360)), dy = radius * width;
+  for (let y = radius; y < height - radius; y++) {
+    for (let i = y * width + radius; i < (y + 1) * width - radius; i++) {
+      const mean = (gray[i - radius] + gray[i + radius] + gray[i - dy] + gray[i + dy]) / 4;
+      pixels[4 * i] = pixels[4 * i + 1] = pixels[4 * i + 2] = gray[i] + 1.5 * (gray[i] - mean);
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+}
+function scanMark(words, index, pitch) {
+  const word = words[index], next = words[index + 1];
+  let ref = scanRef(word.text), confidence = word.confidence;
+  // « MFN 720 » peut être découpé par l’OCR. Ne pas joindre deux appareils voisins.
+  if (next && /^[A-Z]{2,5}$/.test(ref) && /^\d{3,5}[A-Z]{0,3}$/.test(scanRef(next.text))) {
+    const gap = next.bbox.x0 - word.bbox.x1;
+    if (gap >= 0 && gap < .22 * pitch && next.bbox.x1 - word.bbox.x0 <= pitch) {
+      ref += scanRef(next.text);
+      confidence = Math.min(confidence, next.confidence);
+    }
+  }
+  return { ref, confidence };
+}
 function readScanWords(blocks, width) {
   const { r, s, n } = scanArea(), candidates = new Map();
   for (const block of blocks || []) for (const paragraph of block.paragraphs)
-    for (const line of paragraph.lines) for (const word of line.words) {
-      const ref = scanRef(word.text), known = scanCatalog.get(ref);
-      if (!known && (!/^[A-Z]{2,5}\d{2,5}[A-Z0-9]{0,5}$/.test(ref) || word.confidence < 55)) continue;
-      const w = known?.w || 1;
+    for (const line of paragraph.lines) for (const [index, word] of line.words.entries()) {
+      const { ref, confidence } = scanMark(line.words, index, width / n), known = scanCatalog.get(ref);
+      if (!known && (!/^[A-Z]{2,5}\d{2,5}[A-Z0-9]{0,5}$/.test(ref) || confidence < 55)) continue;
+      const w = known?.w || (/^CD[AC]74[23]F$/.test(ref) ? 2 : 1);
       // Le début du marquage est généralement sur le premier module, même sur un appareil large.
       const slot = s + Math.floor(word.bbox.x0 * n / width);
       if (slot < s || slot >= s + n || scanItems.some(p => p.r === r && p.s === slot)) continue;
-      const score = word.confidence + (known ? 100 : 0);
+      const score = confidence + (known ? 100 : 0);
       if (!candidates.has(slot) || score > candidates.get(slot).score)
         candidates.set(slot, { ref, r, s: slot, w, score });
     }
@@ -6644,11 +6714,292 @@ function readScanWords(blocks, width) {
     ? "Vérifiez la zone. Appuyez sur Suivant avant de déplacer la caméra, ou sur Pause pour créer le tableau."
     : "Centrez les références dans la bande. Si nécessaire, cadrez moins de modules et évitez les reflets.");
 }
+// Les traits bleus à gauche du logo donnent une origine par appareil et une échelle locale.
+function blueMarks({ data, width, height }) {
+  const mask = new Uint8Array(width * height), marks = [];
+  for (let i = width; i < mask.length - width; i++) {
+    const j = i * 4, red = data[j], green = data[j + 1], blue = data[j + 2];
+    if (blue - red > 25 && green - red > 9 && blue - green > 6) mask[i] = 1;
+  }
+  const stack = [];
+  for (let i = width; i < mask.length - width; i++) {
+    if (!mask[i]) continue;
+    let left = width, right = 0, top = height, bottom = 0, count = 0, color = 0;
+    stack.push(i); mask[i] = 0;
+    while (stack.length) {
+      const k = stack.pop(), x = k % width, y = Math.floor(k / width);
+      left = Math.min(left, x); right = Math.max(right, x);
+      top = Math.min(top, y); bottom = Math.max(bottom, y); count++;
+      color += data[k * 4 + 2] - data[k * 4];
+      for (const j of [k - width, k + width, k - 1, k + 1]) {
+        if (mask[j] && (Math.abs(j - k) !== 1 || Math.floor(j / width) === y)) {
+          stack.push(j); mask[j] = 0;
+        }
+      }
+    }
+    const w = right - left + 1, h = bottom - top + 1;
+    if (left < 2 || right >= width - 2 || w < 12 || h < 3 || w / h < 2.65) continue;
+    const modules = w / h > 7 ? 2 : 1, pitch = w / (modules === 2 ? 1.32 : .35);
+    if (modules === 1 ? count < .72 * w * h || color < 37 * count : count < .42 * w * h) continue;
+    if (pitch < width / 14 || pitch > width * .55) continue;
+    marks.push({ x: left, y: (top + bottom) / 2, pitch, modules });
+  }
+  return marks.sort((a, b) => a.x - b.x);
+}
+// Le profil de luminosité des rangées reste exploitable pendant les passages flous.
+function railMotion(state, { data, width, height }) {
+  const profile = new Float32Array(Math.floor(height / 4));
+  for (let i = 0; i < profile.length; i++) {
+    for (let x = 0; x < width; x += 8) profile[i] += data[4 * (4 * i * width + x) + 1];
+    profile[i] /= Math.ceil(width / 8);
+  }
+  const prev = state.profile;
+  state.profile = profile;
+  if (!prev || prev.length !== profile.length) return 0;
+  const limit = Math.floor(profile.length * .19);
+  let best = Infinity, shift = 0;
+  for (let delta = -limit; delta <= limit; delta++) {
+    let error = Math.abs(delta) * 4;
+    for (let i = limit; i < profile.length - limit; i++) error += Math.abs(profile[i] - prev[i + delta]);
+    if (error < best) { shift = delta; best = error; }
+  }
+  return shift * 4;
+}
+function trackRail(state, marks, height, motion) {
+  state.scroll = (state.scroll || 0) + motion;
+  // Regrouper les repères alignés, même avec une légère perspective.
+  const groups = marks.map(a => marks.filter(b => Math.abs(a.y - b.y) < .25 * a.pitch &&
+    b.pitch > .66 * a.pitch && b.pitch < 1.5 * a.pitch));
+  const line = groups.filter(g => g.length >= 2 && g[0].y < height * .72)
+    .sort((a, b) => b.length - a.length || Math.abs(a[0].y - height * .35) - Math.abs(b[0].y - height * .35))[0];
+  if (!line) return [];
+  const y = line[0].y / height;
+  if (y < .12 || y > .55 || state.row > 3) return [];
+  if (state.last && state.scroll + line[0].y - state.last[0].y > 3 * state.last[0].pitch) {
+    state.row++; state.start = 0; state.last = null; state.dx = 0;
+    if (state.row > 3) return [];
+  }
+  // La distance entre traits successifs mesure les modules, y compris les places vides.
+  line[0].slot = 0;
+  for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1], b = line[i], distance = (b.x - a.x) * 2 / (a.pitch + b.pitch);
+    if (distance < a.modules - .4) return [];
+    b.slot = a.slot + Math.round(distance);
+  }
+  let offset = state.start;
+  if (state.last) {
+    const votes = new Map();
+    const predicted = state.dx || 0;
+    for (const a of state.last) for (const b of line) {
+      const residual = Math.abs(b.x - a.x - predicted);
+      if (a.modules !== b.modules || residual > a.pitch * .83) continue;
+      const shift = a.slot - b.slot;
+      votes.set(shift, (votes.get(shift) || 0) + 1 - .8 * residual / a.pitch);
+    }
+    if (!votes.size) { state.dx = 0; return []; }
+    offset = [...votes].sort((a, b) => b[1] - a[1])[0][0];
+    const pairs = line.map(b => [b, state.last.find(a => a.slot === offset + b.slot)]).filter(([, a]) => a);
+    const dx = pairs.reduce((total, [b, a]) => total + b.x - a.x, 0) / pairs.length;
+    state.dx = Math.max(-.45 * line[0].pitch, Math.min(.45 * line[0].pitch, .65 * dx + .35 * predicted));
+  }
+  for (const mark of line) mark.slot += offset;
+  state.last = line;
+  state.scroll = 0;
+  return line;
+}
+function scanCrop(source, mark, scale) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 174; canvas.height = 56;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.fillStyle = "white"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const pitch = mark.pitch * scale;
+  ctx.drawImage(source, mark.x * scale - .045 * pitch, mark.y * scale + .072 * pitch,
+    .75 * pitch, .174 * pitch, 9, 8, 156, 40);
+  const image = ctx.getImageData(9, 8, 156, 40), pixels = image.data;
+  const gray = new Uint8Array(156 * 40), hist = new Uint16Array(256);
+  for (let i = 0; i < gray.length; i++) {
+    gray[i] = pixels[4 * i + 1]; hist[gray[i]]++;
+  }
+  function quantile(f) {
+    let n = gray.length * f, v = 0;
+    while (n > hist[v]) n -= hist[v++];
+    return v;
+  }
+  const dark = quantile(.06), light = quantile(.8), range = Math.max(12, light - dark);
+  let quality = 0;
+  for (let i = 0; i < gray.length; i++) {
+    let v = gray[i];
+    if (i >= 312 && i < gray.length - 312 && i % 156 >= 2 && i % 156 < 154) {
+      const edge = v - (gray[i - 2] + gray[i + 2] + gray[i - 312] + gray[i + 312]) / 4;
+      quality += Math.abs(edge);
+      v += .75 * edge;
+    }
+    pixels[4 * i] = pixels[4 * i + 1] = pixels[4 * i + 2] = 45 + 230 * (v - dark) / range;
+  }
+  ctx.putImageData(image, 9, 8);
+  return { canvas, quality };
+}
+// Comparer les silhouettes des textes, sans dépendre de leur taille dans la vidéo.
+function scanShape(canvas) {
+  const ctx = canvas.getContext("2d"), data = ctx.getImageData(0, 0, 174, 56).data;
+  let x0 = 174, x1 = 0, y0 = 56, y1 = 0;
+  for (let x = 9; x < 158; x++) {
+    let ink = 0;
+    for (let y = 13; y < 47; y++) if (data[(174 * y + x) * 4] < 150) ink++;
+    if (ink > 4) { x0 = Math.min(x0, x); x1 = x; }
+  }
+  for (let y = 11; y < 48; y++) {
+    let ink = 0;
+    for (let x = x0; x <= x1; x++) if (data[(174 * y + x) * 4] < 150) ink++;
+    if (ink > 12) { y0 = Math.min(y0, y); y1 = y; }
+  }
+  if (x1 - x0 < 65 || y1 - y0 < 12) return null;
+  const shape = new Float32Array(48 * 10);
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    const i = Math.floor((y - y0) * 10 / (y1 - y0 + 1)) * 48 + Math.floor((x - x0) * 48 / (x1 - x0 + 1));
+    shape[i] += 255 - data[4 * (174 * y + x)];
+  }
+  const norm = Math.hypot(...shape);
+  return shape.map(v => v / norm);
+}
+const scanPatterns = [];
+function suggestScan(canvas, modules) {
+  if (!scanPatterns.length) {
+    const sample = document.createElement("canvas");
+    sample.width = 174; sample.height = 56;
+    const ctx = sample.getContext("2d", { willReadFrequently: true });
+    for (const ref of ["MFN702", "MFN710", "MFN716", "MFN720", "MFN732", "MFS710", "MFS716", "CDA743F", "CDC742F"]) {
+      for (const space of ["", " "]) {
+        ctx.fillStyle = "white"; ctx.fillRect(0, 0, 174, 56);
+        ctx.fillStyle = "black"; ctx.font = "bold 30px Arial";
+        ctx.fillText(ref.slice(0, 3) + space + ref.slice(3), 12, 40, 140);
+        scanPatterns.push({ ref, modules: ref.startsWith("CD") ? 2 : 1, shape: scanShape(sample) });
+      }
+    }
+  }
+  const shape = scanShape(canvas);
+  if (!shape) return null;
+  let best = null;
+  for (const pattern of scanPatterns) {
+    if (pattern.modules !== modules || !pattern.shape) continue;
+    const score = shape.reduce((sum, value, i) => sum + value * pattern.shape[i], 0);
+    if (!best || score > best.score) best = { ref: pattern.ref, score };
+  }
+  return best;
+}
+function updateSuggestion(track) {
+  const item = track.item;
+  if (!item || item.checked) return false;
+  const votes = new Map();
+  for (const sample of track.best) {
+    const match = sample.match;
+    if (match && match.score >= .69) votes.set(match.ref, (votes.get(match.ref) || 0) + 1);
+  }
+  const leaders = [...votes].sort((a, b) => b[1] - a[1]);
+  const visual = leaders.length && leaders[0][1] >= 3 && leaders[0][1] > (leaders[1]?.[1] || 0) ? leaders[0][0] : "";
+  const text = [...track.reads].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1])[0]?.[0];
+  const ref = text && visual && text !== visual && !scanCatalog.has(text) ? "" : text || visual;
+  if (ref === item.ref) return false;
+  item.ref = ref;
+  item.w = scanCatalog.get(ref)?.w || track.modules;
+  return true;
+}
+function sweepFrame(ctx) {
+  const { width, height } = ctx.canvas;
+  ctx.drawImage(video, 0, 0, width, height);
+  const frame = ctx.getImageData(0, 0, width, height);
+  const marks = trackRail(sweep, blueMarks(frame), height, railMotion(sweep, frame));
+  const overlay = $("scan-overlay");
+  if (overlay.width !== width || overlay.height !== height) {
+    overlay.width = width; overlay.height = height;
+  }
+  const pen = overlay.getContext("2d");
+  pen.clearRect(0, 0, width, height);
+  if (sweep.row > 3) { pauseScan(); scanStatus("Limite de quatre rails atteinte. Vérifiez le plan."); return; }
+  if (!marks.length) {
+    scanStatus("Gardez au moins deux logos bleus visibles. Si le suivi est perdu, revenez lentement en arrière ou choisissez le rail.");
+    return;
+  }
+  const r = sweep.row;
+  let changed = false;
+  if (scanArea().r !== r) {
+    $("scan-row").value = r + 1; $("scan-start").value = 1;
+    $("scan-next").disabled = r === 3;
+    $("scan-plan").scrollLeft = 0;
+    editScan(null, r, 0); changed = true;
+  }
+  for (const mark of marks) {
+    const { slot: s, pitch, x, y, modules } = mark;
+    if (s < 0 || s + modules > 18) {
+      pauseScan(); scanStatus("Hors grille. Ajustez le module de départ et vérifiez le rail."); return;
+    }
+    if (x + .74 * pitch > width || y + .25 * pitch > height) continue;
+    const key = `${r}:${s}`;
+    if (!sweep.tracks.has(key)) sweep.tracks.set(key, {
+      modules, best: [], reads: new Map(), attempts: 0,
+      item: scanItems.find(p => p.r === r && p.s === s)
+    });
+    const track = sweep.tracks.get(key);
+    pen.lineWidth = 2; pen.strokeStyle = track.item?.ref ? "#75ffa3" : "#65ecff";
+    pen.strokeRect(x - 2, y - .07 * pitch, .78 * pitch, .34 * pitch);
+    pen.fillStyle = pen.strokeStyle; pen.font = "bold 14px Arial";
+    pen.fillText(`M${s + 1}`, x, y - .1 * pitch);
+    if (track.modules !== modules || track.item?.checked || (track.item && !track.item.photo)) continue;
+    const sample = scanCrop(video, mark, video.videoWidth / width);
+    if (track.best.length >= 6 && sample.quality <= track.best[5].quality) continue;
+    sample.match = suggestScan(sample.canvas, modules);
+    track.best.push(sample);
+    track.best.sort((a, b) => b.quality - a.quality);
+    if (track.best.length > 6) track.best.pop();
+    if (track.best.length < 3) continue;
+    if (!track.item) {
+      track.item = { r, s, w: modules, ref: "" };
+      scanItems.push(track.item);
+      $("scan-plan").scrollLeft = Math.max(0, (s + modules) * 34 + 26 - $("scan-plan").clientWidth);
+      changed = true;
+    }
+    if (!track.item.photo || track.best[0] === sample) {
+      track.item.photo = track.best[0].canvas.toDataURL();
+      changed = true;
+    }
+    if (updateSuggestion(track)) changed = true;
+  }
+  if (changed) drawScan();
+  scanStatus(`Rail ${r + 1} · ${scanItems.filter(p => p.r === r).length} appareil(s). Continuez lentement, puis faites Pause pour vérifier.`);
+}
+async function readSweep(session, worker) {
+  while (session === scanSession) {
+    const track = scanRunning && continuous() && [...sweep.tracks.values()]
+      .filter(t => t.item?.photo && !t.item.checked && t.attempts < 5 && t.best.some(s => !s.read))
+      .sort((a, b) => a.attempts - b.attempts)[0];
+    if (!track) { await new Promise(resolve => setTimeout(resolve, 120)); continue; }
+    const sample = track.best.find(s => !s.read), zone = scanZone;
+    sample.read = true; track.attempts++;
+    const { data } = await worker.recognize(sample.canvas, { tessedit_pageseg_mode: "7" });
+    if (session !== scanSession || zone !== scanZone) continue;
+    const ref = scanRef(data.text);
+    if (!scanCatalog.has(ref) && (data.confidence < 75 || !/^[A-Z]{2,5}\d{2,5}[A-Z0-9]{0,5}$/.test(ref))) continue;
+    track.reads.set(ref, (track.reads.get(ref) || 0) + 1);
+    if (updateSuggestion(track)) drawScan();
+  }
+}
 async function scanLoop(session, worker) {
-  const frame = document.createElement("canvas"), ctx = frame.getContext("2d");
+  const frame = document.createElement("canvas"), ctx = frame.getContext("2d", { willReadFrequently: true });
+  let lastTime = -1;
   while (session === scanSession) {
     if (!scanRunning || video.readyState < 2 || !video.clientWidth) {
       await new Promise(resolve => setTimeout(resolve, 150)); continue;
+    }
+    if (continuous()) {
+      if (video.currentTime !== lastTime) {
+        lastTime = video.currentTime;
+        const height = Math.round(432 * video.videoHeight / video.videoWidth);
+        if (frame.width !== 432 || frame.height !== height) {
+          frame.width = 432; frame.height = height;
+        }
+        sweepFrame(ctx);
+      }
+      await new Promise(resolve => setTimeout(resolve, 85)); continue;
     }
     const zone = scanZone;
     // Reproduire le recadrage object-fit: cover, y compris après une rotation du téléphone.
@@ -6656,8 +7007,8 @@ async function scanLoop(session, worker) {
     const w = .9 * video.clientWidth / scale, h = .36 * video.clientHeight / scale;
     frame.width = Math.min(2000, Math.max(1000, Math.round(w)));
     frame.height = Math.round(frame.width * h / w);
-    ctx.filter = "grayscale(1) contrast(150%)";
     ctx.drawImage(video, (video.videoWidth - w) / 2, (video.videoHeight - h) / 2, w, h, 0, 0, frame.width, frame.height);
+    sharpenScan(ctx);
     const { data } = await worker.recognize(frame, {}, { blocks: true });
     if (session === scanSession && zone === scanZone) readScanWords(data.blocks, frame.width);
     await new Promise(resolve => setTimeout(resolve, 120));
@@ -6696,7 +7047,7 @@ async function startScan() {
     await worker.setParameters({ tessedit_pageseg_mode: "11", tessedit_char_whitelist: "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.- " });
     if (session !== scanSession) return;
     $("scan-run").textContent = scanRunning ? "Pause" : "Reprendre";
-    await scanLoop(session, worker);
+    await Promise.all([scanLoop(session, worker), readSweep(session, worker)]);
   } catch (error) { failed(error); }
 }
 $("scan-open").onclick = () => {
@@ -6705,13 +7056,17 @@ $("scan-open").onclick = () => {
   $("scan-refs").replaceChildren(...[...scanCatalog.keys()].map(ref => new Option(ref, ref)));
   scanItems.length = 0;
   $("scan-row").value = $("scan-start").value = 1;
-  $("scan-size").value = 6;
+  $("scan-size").value = 5;
   scan.showModal(); resetScanZone(); startScan();
 };
 for (const [id, max] of [["scan-row", 4], ["scan-start", 18], ["scan-size", 18]])
   for (let i = 1; i <= max; i++) $(id).add(new Option(i, i));
 scan.onkeydown = e => e.stopPropagation();
-scan.onclose = stopScan;
+scan.onclose = () => {
+  stopScan();
+  scanItems.length = 0; sweep = null;
+  $("scan-review").replaceChildren(); $("scan-plan").replaceChildren(); editScan(null, 0, 0);
+};
 $("scan-close").onclick = () => scan.close();
 addEventListener("pagehide", () => { if (scan.open) stopScan(); });
 document.addEventListener("visibilitychange", () => { if (document.hidden && scan.open) stopScan(); });
@@ -6720,27 +7075,31 @@ $("scan-run").onclick = () => {
   if (scanRunning) return pauseScan();
   scanRunning = true; $("scan-run").textContent = "Pause"; scanStatus("Lecture en cours…"); drawScan();
 };
-for (const id of ["scan-row", "scan-start", "scan-size"]) $(id).onchange = () => { pauseScan(); resetScanZone(); };
+for (const id of ["scan-mode", "scan-row", "scan-start", "scan-size"]) $(id).onchange = () => { pauseScan(); resetScanZone(); };
 $("scan-next").onclick = () => {
   pauseScan();
   const { r, s, n } = scanArea();
-  $("scan-start").value = s + n === 18 ? 1 : s + n + 1;
-  if (s + n === 18) $("scan-row").value = r + 2;
+  const nextRow = continuous() || s + n === 18;
+  $("scan-start").value = nextRow ? 1 : s + n + 1;
+  if (nextRow) $("scan-row").value = r + 2;
   resetScanZone(); scanStatus("Alignez la nouvelle zone puis reprenez la lecture.");
 };
 $("scan-retry").onclick = () => {
   pauseScan();
-  for (let i = scanItems.length - 1; i >= 0; i--) if (inScanArea(scanItems[i])) scanItems.splice(i, 1);
+  for (let i = scanItems.length - 1; i >= 0; i--) {
+    if (continuous() ? scanItems[i].r === scanArea().r : inScanArea(scanItems[i])) scanItems.splice(i, 1);
+  }
   resetScanZone();
 };
 $("scan-ref").oninput = scanWidth;
+$("scan-verify").onclick = () => $("scan-review").querySelector("button:not(.checked)")?.click();
 $("scan-edit").onfocusin = e => { if (scanRunning && e.target.matches("input")) pauseScan(); };
 $("scan-edit").onsubmit = e => {
   e.preventDefault(); pauseScan();
   const item = { ref: scanRef($("scan-ref").value), r: +$("scan-r").value - 1, s: +$("scan-s").value - 1, w: +$("scan-w").value };
   if (!scanCatalog.has(item.ref) && !/^[A-Z0-9][A-Z0-9.-]{2,23}$/.test(item.ref)) return scanError("Référence invalide : utilisez lettres, chiffres, tirets ou points.");
   if (item.s + item.w > 18 || scanItems.some(p => p !== scanSelection && overlaps(item, p))) return scanError("Emplacement occupé ou au-delà du module 18.");
-  if (scanSelection) Object.assign(scanSelection, item);
+  if (scanSelection) Object.assign(scanSelection, item, { checked: true });
   else scanItems.push(item);
   scanError(""); resetScanZone();
 };
