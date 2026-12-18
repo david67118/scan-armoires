@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1433">
+<title>Scan d'armoire</title>
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700;800&family=Red+Hat+Text:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0b1433;--panel:#131f4a;--line:#2a3a78;--ink:#eef1ff;--mute:#aab4de;--yel:#f7e463;--teal:#4fc1c6;--red:#e8452c;--blue:#3b4fd8}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Red Hat Text",system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+button,input,textarea{font:inherit;font-size:16px;color:inherit}
+button{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel);cursor:pointer}
+button.pri{background:var(--yel);border-color:var(--yel);color:#0b1433;font-weight:700}
+input,textarea{background:var(--bg);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:0 10px;width:100%}
+:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+.small{font-size:13px;color:var(--mute)}
+[hidden]{display:none!important}
+header{display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top) + 8px) 12px 8px}
+header h1{font:800 20px/1 "Red Hat Display",sans-serif;margin:0;flex:1}
+#cam{position:relative;flex:1 1 auto;min-height:220px;background:#000;overflow:hidden}
+#video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#frame{position:absolute;left:18%;width:64%;top:38%;height:20%;border:3px solid #fff;border-radius:10px;box-shadow:0 0 0 9999px #0009;transition:border-color .2s}
+#frame.busy{border-color:var(--teal)}#frame.ok{border-color:var(--yel)}
+#frame span{position:absolute;left:50%;top:-32px;transform:translateX(-50%);font-size:13px;background:#0b1433d9;padding:3px 10px;border-radius:99px;white-space:nowrap}
+#start{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;background:var(--bg)}
+#start div{max-width:440px}
+#camtools{position:absolute;right:10px;bottom:10px;display:flex;gap:8px}
+#camtools button{background:#0b1433d9}
+#panel{flex:none;padding:10px 12px calc(env(safe-area-inset-bottom) + 10px);display:grid;gap:10px;max-height:60vh;overflow:auto}
+#status{display:flex;align-items:center;gap:10px;font-weight:500;min-height:24px}
+#meter{flex:none;width:56px;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+#meter i{display:block;height:100%;width:0;background:var(--teal);transition:width .15s}
+#card{background:var(--panel);border:2px solid var(--yel);border-radius:14px;padding:12px;display:grid;gap:8px}
+#card .ref{font:800 30px/1 "Red Hat Display",sans-serif;letter-spacing:.02em}
+#card .ref.unk{color:#ff8a73}
+#iref{font-weight:700;text-transform:uppercase}
+#sugg{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#sugg button{border-color:var(--yel);font-weight:700}
+.two{display:grid;grid-template-columns:minmax(0,1fr) 96px;gap:8px}
+.acts{display:flex;flex-wrap:wrap;gap:8px}
+.acts .pri{flex:1 1 150px}
+#rowbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#rowbar b{flex:1 1 100%;font:800 18px/1.2 "Red Hat Display",sans-serif}
+#rail{display:flex;gap:2px;overflow-x:auto;background:#e9ecf5;border-radius:10px;padding:8px;min-height:104px;align-items:stretch}
+.dev{flex:0 0 calc(var(--m)*42px);background:#fff;border:1px solid #c5cad8;border-top:5px solid var(--c);border-radius:4px;color:#0b1433;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:4px 2px;font-size:13px;font-weight:700;text-align:center}
+.dev .rf{writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap;overflow:hidden;max-height:52px}
+.dev.unk{border:2px dashed var(--red);border-top:5px solid var(--c)}
+.dev.new{animation:pop .6s}
+@keyframes pop{from{transform:scale(1.15);background:#f7e463}}
+.empty{color:#4a5275;font-size:14px;align-self:center;padding:0 6px}
+#sheet{position:fixed;inset:0;background:var(--bg);overflow:auto;padding:calc(env(safe-area-inset-top) + 12px) 16px 40px;z-index:5}
+#sheet .in{max-width:760px;margin:0 auto}
+#sheet .top{display:flex;justify-content:space-between;align-items:center;gap:10px}
+#sheet h2{font:800 26px/1.1 "Red Hat Display",sans-serif;margin:22px 0 8px}
+#sheet .top h2{margin:0}
+#catxt{min-height:200px;padding:10px;font:14px/1.5 ui-monospace,Menlo,monospace}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px;max-height:280px;overflow:auto;font-size:13px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Scan d'armoire</h1>
+  <button id="openSheet">Relevé et catalogue</button>
+</header>
+
+<div id="cam">
+  <video id="video" playsinline muted></video>
+  <div id="frame"><span>Place la référence dans le cadre</span></div>
+  <div id="camtools"><button id="torch" hidden>Lampe</button><button id="zoom" hidden>Zoom 1×</button></div>
+  <div id="start"><div>
+    <p><b>Un appareil à la fois.</b> Vise sa référence : la page la lit, la vérifie dans le catalogue et te demande de valider avant de passer au suivant.</p>
+    <button class="pri" id="go">Démarrer la caméra</button>
+    <p class="small" id="ocrload">Chargement du moteur de lecture…</p>
+    <p class="small">Ouvre cette page depuis une adresse https dans Chrome pour que la caméra soit autorisée.</p>
+  </div></div>
+</div>
+
+<div id="panel">
+  <div id="status"><span id="meter"><i></i></span><span id="stxt">Caméra arrêtée</span></div>
+  <div id="card" hidden>
+    <div class="ref" id="cref"></div>
+    <div class="small" id="cdes"></div>
+    <div id="sugg" hidden></div>
+    <input id="iref" aria-label="Référence" autocapitalize="characters" autocomplete="off" spellcheck="false">
+    <div class="two"><input id="icirc" placeholder="Circuit (facultatif)" aria-label="Circuit" autocomplete="off"><input id="irep" placeholder="Repère" aria-label="Repère" autocomplete="off" autocapitalize="characters"></div>
+    <div class="acts"><button class="pri" id="ok">Valider</button><button id="again">Relire</button></div>
+  </div>
+  <div id="rowbar">
+    <b id="rowname">Rangée 1</b>
+    <button id="undo">Retirer le dernier</button><button id="manual">Saisie manuelle</button><button id="nextrow">Rangée suivante</button>
+  </div>
+  <div id="rail"></div>
+</div>
+
+<div id="sheet" hidden><div class="in">
+  <div class="top"><h2>Relevé</h2><button id="closeSheet">Retour au scan</button></div>
+  <p class="small" id="summary"></p>
+  <div class="acts"><button class="pri" id="copy">Copier le JSON</button><button id="dljson">Télécharger JSON</button><button id="dlcsv">Télécharger CSV</button><button id="reset">Nouveau relevé</button></div>
+  <p class="small" id="expmsg"></p>
+  <pre id="json"></pre>
+  <h2>Catalogue</h2>
+  <p class="small">Une ligne par référence : réf ; désignation ; modules ; type (disjoncteur, differentiel, interrupteur, contacteur, telerupteur, parafoudre, bornier, autre). Les lignes fournies sont un exemple à vérifier : remplace-les par ton catalogue.</p>
+  <textarea id="catxt" spellcheck="false" aria-label="Catalogue"></textarea>
+  <p class="small"><label>Importer un fichier CSV : <input type="file" id="catfile" accept=".csv,.txt,text/csv,text/plain" style="min-height:0;border:0;padding:6px 0"></label></p>
+  <p class="small" id="catn"></p>
+</div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.min.js"></script>
+<script>
+{
+const KEY='scan-armoire-v1';
+const TYPES={disjoncteur:['Disjoncteur','#3b4fd8'],differentiel:['Différentiel','#e8452c'],interrupteur:['Interrupteur','#4fc1c6'],contacteur:['Contacteur','#f29a3a'],telerupteur:['Télérupteur','#f7e463'],parafoudre:['Parafoudre','#ff7aa8'],bornier:['Bornier','#8a93b8'],autre:['Autre','#cfd5ea']};
+const SAMPLE_CAT=`MFN702;Disjoncteur 1P+N 2A courbe C;1;disjoncteur
+MFN710;Disjoncteur 1P+N 10A courbe C;1;disjoncteur
+MFN716;Disjoncteur 1P+N 16A courbe C;1;disjoncteur
+MFN720;Disjoncteur 1P+N 20A courbe C;1;disjoncteur
+MFN732;Disjoncteur 1P+N 32A courbe C;1;disjoncteur
+MFS710;Disjoncteur 1P+N 10A courbe C (MFS);1;disjoncteur
+MFS716;Disjoncteur 1P+N 16A courbe C (MFS);1;disjoncteur
+CDA742F;Interrupteur différentiel 2P 40A 30mA type A;2;differentiel
+CDC742F;Interrupteur différentiel 2P 40A 30mA type AC;2;differentiel
+ESC225;Contacteur 25A 2F;1;contacteur
+EPN510;Télérupteur 16A 1F;1;telerupteur`;
+const CONF={O:'0',Q:'0',I:'1',L:'1',S:'5',B:'8',Z:'2'};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const col=t=>(TYPES[t]||TYPES.autre)[1];
+const norm=s=>String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+const key=s=>norm(s).replace(/[OQILSBZ]/g,c=>CONF[c]);
+
+let state=null,CAT=[],ready=false,det=null,rec=null,dict=null,stream=null,track=null,mode='idle',busy=false,prevThumb=null,coolThumb=null,stableN=0,zooms=[],zoomIdx=0,torchOn=false,audio=null,lastNewId=null,prop=null,catT=0;
+const hist=[],recent=[];
+const crop=document.createElement('canvas'),cctx=crop.getContext('2d',{willReadFrequently:true});
+const th=document.createElement('canvas');th.width=64;th.height=20;const tctx=th.getContext('2d',{willReadFrequently:true});
+
+/* ---------- données ---------- */
+function load(){
+  try{state=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){}
+  if(!state||!Array.isArray(state.rows)||!state.rows.length)state={catalogue:SAMPLE_CAT,rows:[{devices:[]}],cur:0,seq:1};
+  if(!(state.cur>=0&&state.cur<state.rows.length))state.cur=state.rows.length-1;
+  if(!state.seq)state.seq=1;
+}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}}
+function parseCat(){
+  CAT=(state.catalogue||'').split(/\r?\n/).map(l=>l.split(/[;\t]/).map(x=>x.trim())).filter(a=>a[0]&&!/^r[ée]f/i.test(a[0])).map(([ref,des,mod,type])=>({ref:ref.toUpperCase(),des:des||'',mod:parseFloat(String(mod||'').replace(',','.'))||null,type:String(type||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''),n:norm(ref),k:key(ref)}));
+  $('catn').textContent=CAT.length+' référence'+(CAT.length>1?'s':'')+' au catalogue';
+}
+function lev(a,b){let p=Array.from({length:b.length+1},(_,j)=>j);for(let i=1;i<=a.length;i++){const c=[i];for(let j=1;j<=b.length;j++){const x=a[i-1],y=b[j-1];const s=x===y?0:(/\d/.test(x)&&/\d/.test(y)?2:1);c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+s)}p=c}return p[b.length]}
+function match(ref){
+  if(!ref)return null;const raw=norm(ref),k=key(ref);let best=null,bd=1e9,tie=false;
+  for(const c of CAT){if(c.n===raw)return{...c,exact:true,dist:0};const dd=c.k===k?0.5:lev(c.k,k);if(dd<bd){bd=dd;best=c;tie=false}else if(dd===bd&&best&&best.ref!==c.ref)tie=true}
+  const lim=Math.max(1,Math.floor(k.length*.2));
+  return best&&bd<=lim&&!tie?{...best,exact:false,dist:bd}:null;
+}
+function calFrom(m){const r=m&&/(\d+(?:[.,]\d+)?)\s?A\b/.exec(m.des);return r?r[1]+'A':''}
+function row(){return state.rows[state.cur]}
+function suggestRep(type){
+  const p=type==='differentiel'?'ID':type==='disjoncteur'?'Q':'';if(!p)return '';
+  let n=0;for(const r of state.rows)for(const d of r.devices){const m=new RegExp('^'+p+'(\\d+)$').exec(d.repere||'');if(m)n=Math.max(n,+m[1])}
+  return p+(n+1);
+}
+
+/* ---------- affichage ---------- */
+function status(t){$('stxt').textContent=t}
+function meter(v){$('meter').firstElementChild.style.width=Math.round(v*100)+'%'}
+function render(){
+  const r=row(),n=r.devices.length;
+  $('rowname').textContent=`Rangée ${state.cur+1} sur ${state.rows.length} · ${n} appareil${n>1?'s':''}`;
+  $('rail').innerHTML=n?r.devices.map(d=>`<div class="dev${d.des?'':' unk'}${d.id===lastNewId?' new':''}" style="--m:${Math.max(.5,+d.modules||1)};--c:${col(d.type)}"><span>${esc(d.calibre)}</span><span class="rf">${esc(d.ref||'?')}</span><span>${esc(d.repere)}</span></div>`).join(''):'<span class="empty">Rangée vide : vise le premier appareil à gauche</span>';
+  const rl=$('rail');rl.scrollLeft=rl.scrollWidth;
+  $('undo').disabled=!n;$('nextrow').disabled=!n;
+}
+function exportObj(){
+  let total=0;
+  const rangees=state.rows.filter(r=>r.devices.length).map((r,i)=>({nom:'Rangée '+(i+1),appareils:r.devices.map((d,j)=>{total+=(+d.modules||0);return{position:j+1,reference:d.ref||null,reference_lue:d.lu||null,statut:d.des?(norm(d.lu||d.ref)===norm(d.ref)?'catalogue':'corrigee'):'hors_catalogue',repere:d.repere||null,circuit:d.circuit||null,designation:d.des||null,type:d.type,calibre:d.calibre||null,modules:+d.modules||null}})}));
+  return{date:localDate(),source:'scan-live',total_modules:Math.round(total*10)/10,rangees};
+}
+function localDate(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+function renderSheet(){
+  const o=exportObj(),n=o.rangees.reduce((t,r)=>t+r.appareils.length,0);
+  $('summary').textContent=`${o.rangees.length} rangée${o.rangees.length>1?'s':''}, ${n} appareil${n>1?'s':''}, ${o.total_modules} modules.`;
+  $('json').textContent=JSON.stringify(o,null,2);
+}
+
+/* ---------- lecture de texte (PaddleOCR PP-OCRv4 via ONNX Runtime) ---------- */
+const ORT='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/';
+const MOD='https://cdn.jsdelivr.net/npm/@gutenye/ocr-models@1.4.2/assets/';
+async function fetchBytes(url,onp){
+  let res=null;
+  try{const c=await caches.open('scan-armoire-modeles');res=await c.match(url);if(!res){const r=await fetch(url);if(!r.ok)throw new Error('HTTP '+r.status);await c.put(url,r.clone());res=r}}
+  catch(e){res=await fetch(url);if(!res.ok)throw new Error('HTTP '+res.status)}
+  if(!res.body)return new Uint8Array(await res.arrayBuffer());
+  const rd=res.body.getReader(),parts=[];let got=0;
+  for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;onp(got)}
+  const out=new Uint8Array(got);let o=0;for(const x of parts){out.set(x,o);o+=x.length}return out;
+}
+async function initOCR(){
+  const L=$('ocrload');
+  if(!window.ort){L.textContent='Moteur de lecture indisponible (pas de connexion ?). La saisie manuelle reste possible.';return}
+  try{
+    ort.env.wasm.wasmPaths=ORT;
+    const got={d:0,r:0},show=()=>{L.textContent='Téléchargement du moteur de lecture : '+((got.d+got.r)/1048576).toFixed(1)+' / 15,0 Mo (une seule fois)'};
+    const [d,r,k]=await Promise.all([
+      fetchBytes(MOD+'ch_PP-OCRv4_det_infer.onnx',n=>{got.d=n;show()}),
+      fetchBytes(MOD+'ch_PP-OCRv4_rec_infer.onnx',n=>{got.r=n;show()}),
+      fetchBytes(MOD+'ppocr_keys_v1.txt',()=>{}).then(b=>new TextDecoder().decode(b))
+    ]);
+    L.textContent='Préparation du moteur de lecture…';
+    det=await ort.InferenceSession.create(d);rec=await ort.InferenceSession.create(r);
+    dict=[...k.split('\n'),' '];ready=true;
+    L.textContent='Moteur de lecture prêt.';
+    if(mode==='scan')status("Vise la référence d'un appareil");
+  }catch(e){ready=false;L.textContent='Moteur de lecture indisponible : '+((e&&e.message)||e)}
+}
+function toInput(px,n){const a=new Float32Array(3*n);for(let i=0;i<n;i++){a[i]=px[i*4+2]/255;a[n+i]=px[i*4+1]/255;a[2*n+i]=px[i*4]/255}return a}
+function findBoxes(p,W,H){
+  const lab=new Uint8Array(W*H),st=[],boxes=[],N=W*H;
+  for(let s0=0;s0<N;s0++){
+    if(lab[s0]||p[s0]<=0.3)continue;
+    let x0=W,y0=H,x1=0,y1=0,cnt=0,sum=0;lab[s0]=1;st.push(s0);
+    while(st.length){
+      const q=st.pop(),x=q%W,y=(q-x)/W;cnt++;sum+=p[q];
+      if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;
+      if(x>0&&!lab[q-1]&&p[q-1]>0.3){lab[q-1]=1;st.push(q-1)}
+      if(x<W-1&&!lab[q+1]&&p[q+1]>0.3){lab[q+1]=1;st.push(q+1)}
+      if(y>0&&!lab[q-W]&&p[q-W]>0.3){lab[q-W]=1;st.push(q-W)}
+      if(y<H-1&&!lab[q+W]&&p[q+W]>0.3){lab[q+W]=1;st.push(q+W)}
+    }
+    const w=x1-x0+1,h=y1-y0+1;
+    if(cnt<30||h<6||sum/cnt<0.5)continue;
+    const d=w*h*1.6/(2*(w+h)),bx=Math.max(0,x0-d),by=Math.max(0,y0-d);
+    boxes.push({x:bx,y:by,w:Math.min(W,x1+1+d)-bx,h:Math.min(H,y1+1+d)-by});
+  }
+  return boxes.sort((a,b)=>a.y-b.y||a.x-b.x).slice(0,8);
+}
+const rc=document.createElement('canvas'),rctx=rc.getContext('2d',{willReadFrequently:true});
+async function recognize(src,b){
+  const h=48,w=Math.max(16,Math.min(1280,Math.round(b.w*48/b.h)));
+  rc.width=w;rc.height=h;rctx.drawImage(src,b.x,b.y,b.w,b.h,0,0,w,h);
+  const out=(await rec.run({[rec.inputNames[0]]:new ort.Tensor('float32',toInput(rctx.getImageData(0,0,w,h).data,w*h),[1,3,h,w])}))[rec.outputNames[0]];
+  const T=out.dims[1],C=out.dims[2],d=out.data;let prev=0,txt='';const ps=[];
+  for(let t=0;t<T;t++){let mi=0,mv=-1;const o=t*C;for(let c=0;c<C;c++)if(d[o+c]>mv){mv=d[o+c];mi=c}if(mi!==0&&mi!==prev){txt+=dict[mi-1]||'';ps.push(mv)}prev=mi}
+  return{text:txt,score:ps.length?ps.reduce((a,v)=>a+v,0)/ps.length:0};
+}
+async function readCanvas(cv){
+  const W=cv.width,H=cv.height,px=cv.getContext('2d').getImageData(0,0,W,H).data;
+  const o=(await det.run({[det.inputNames[0]]:new ort.Tensor('float32',toInput(px,W*H),[1,3,H,W])}))[det.outputNames[0]];
+  const lines=[];for(const b of findBoxes(o.data,W,H)){const r=await recognize(cv,b);r.cx=(b.x+b.w/2)/W;if(r.text.trim())lines.push(r)}
+  return{text:lines.map(l=>l.text).join('\n'),confidence:Math.round(100*Math.max(0,...lines.map(l=>l.score))),lines};
+}
+function candidates(text){
+  const out=new Set();
+  for(const line of String(text).toUpperCase().split(/\n/)){
+    const t=line.replace(/[^A-Z0-9]+/g,' ').trim().split(' ').filter(Boolean);
+    for(let i=0;i<t.length;i++){out.add(t[i]);if(t[i+1])out.add(t[i]+t[i+1]);if(t[i+2])out.add(t[i]+t[i+1]+t[i+2])}
+  }
+  return[...out].filter(x=>x.length>=4&&x.length<=12&&/[A-Z]/.test(x)&&/\d/.test(key(x)));
+}
+function enhance(W,H){
+  const im=cctx.getImageData(0,0,W,H),d=im.data,n=W*H,gr=new Uint8Array(n),hg=new Uint32Array(256);
+  for(let i=0;i<n;i++){const v=(d[i*4]*3+d[i*4+1]*6+d[i*4+2])/10|0;gr[i]=v;hg[v]++}
+  let lo=0,hi=255,a=0;for(let i=0;i<256;i++){a+=hg[i];if(a>n*.1){lo=i;break}}a=0;for(let i=255;i>=0;i--){a+=hg[i];if(a>n*.02){hi=i;break}}
+  const k=255/Math.max(1,hi-lo);
+  for(let i=0;i<n;i++){const v=Math.max(0,Math.min(255,(gr[i]-lo)*k));d[i*4]=d[i*4+1]=d[i*4+2]=v}
+  cctx.putImageData(im,0,0);
+}
+function frameRect(v){
+  const vr=v.getBoundingClientRect(),fr=$('frame').getBoundingClientRect(),s=Math.max(vr.width/v.videoWidth,vr.height/v.videoHeight);
+  const ox=(vr.width-v.videoWidth*s)/2,oy=(vr.height-v.videoHeight*s)/2;
+  let x=Math.max(0,(fr.left-vr.left-ox)/s),y=Math.max(0,(fr.top-vr.top-oy)/s);
+  return{x,y,w:Math.min(fr.width/s,v.videoWidth-x),h:Math.min(fr.height/s,v.videoHeight-y)};
+}
+function diff(a,b){let s=0;for(let i=0;i<a.length;i++)s+=Math.abs(a[i]-b[i]);return s/a.length}
+
+async function tick(){
+  const v=$('video');if(mode==='idle'||!v.videoWidth)return;
+  const r=frameRect(v);if(r.w<10||r.h<10)return;
+  tctx.drawImage(v,r.x,r.y,r.w,r.h,0,0,64,20);
+  const px=tctx.getImageData(0,0,64,20).data,g=new Uint8Array(1280);
+  for(let i=0;i<1280;i++)g[i]=(px[i*4]*3+px[i*4+1]*6+px[i*4+2])/10;
+  const d=prevThumb?diff(g,prevThumb):99;prevThumb=g;
+  if(mode==='cool'){
+    if(!coolThumb||diff(g,coolThumb)>16){mode='scan';recent.length=0;stableN=0;status('Vise la référence suivante')}
+    return;
+  }
+  if(mode!=='scan'||busy)return;
+  stableN=d<6?stableN+1:0;meter(Math.min(1,stableN/2));
+  if(stableN<2)return;
+  if(!ready){status('Moteur de lecture en chargement… (saisie manuelle possible)');return}
+  busy=true;$('frame').className='busy';
+  try{
+    const W=800,H=Math.max(64,Math.ceil(W*r.h/r.w/32)*32);crop.width=W;crop.height=H;
+    cctx.drawImage(v,r.x,r.y,r.w,r.h,0,0,W,H);enhance(W,H);
+    const res=await readCanvas(crop);
+    if(mode==='scan')onText(res,g);
+  }catch(e){status('Erreur de lecture : '+((e&&e.message)||e))}
+  busy=false;if(mode==='scan')$('frame').className='';
+}
+function onText(data,g){
+  const lines=data.lines&&data.lines.length?data.lines:[{text:data.text||'',score:(data.confidence||0)/100,cx:.5}];
+  let best=null;const all=[];
+  for(const l of lines)for(const c of candidates(l.text)){
+    all.push(c);const m=match(c);if(!m)continue;
+    const sc=(m.exact?0:m.dist)+Math.abs((l.cx??.5)-.5)*2;
+    if(!best||sc<best.sc)best={m,sc,raw:c,conf:l.score};
+  }
+  if(!best){
+    const raw=all.filter(c=>c.length>=5).sort((a,b)=>b.length-a.length)[0]||null;
+    recent.push(raw?'?'+raw:null);if(recent.length>4)recent.shift();
+    if(raw&&recent.slice(-3).filter(x=>x==='?'+raw).length===3){propose({raw,ref:raw,m:null},g);return}
+    status(raw?`Lu « ${raw} », hors catalogue : rapproche-toi ou saisis-le`:'Aucune référence lue : centre le texte dans le cadre');
+    return;
+  }
+  recent.push(best.m.ref);if(recent.length>4)recent.shift();
+  const n=recent.slice(-3).filter(x=>x===best.m.ref).length;
+  if((best.m.exact&&best.conf>=.85)||n>=2)propose({raw:best.raw,ref:best.m.ref,m:best.m},g);
+  else status(`${best.m.ref} ? Garde la position…`);
+}
+
+
+/* ---------- proposition et validation ---------- */
+function near(ref){const k=key(ref);if(!k)return[];return CAT.map(c=>({r:c.ref,d:c.k===k?.5:lev(c.k,k)})).filter(x=>x.d<=2).sort((a,b)=>a.d-b.d).slice(0,3).map(x=>x.r)}
+function fillCard(){
+  const m=match($('iref').value);
+  $('cref').textContent=m?m.ref:(norm($('iref').value)||'Référence ?');
+  $('cref').className='ref'+(m?'':' unk');
+  $('cdes').textContent=m?m.des+(prop&&prop.raw&&norm(prop.raw)!==m.n?' · lu '+prop.raw:''):(norm($('iref').value)?'Hors catalogue : vérifie la référence':'Saisis la référence');
+  const nr=m?[]:near($('iref').value),sg=$('sugg');sg.hidden=!nr.length;
+  sg.innerHTML=nr.length?'<span class="small">Tu voulais dire :</span>'+nr.map(r=>`<button type="button" data-r="${esc(r)}">${esc(r)}</button>`).join(''):'';
+}
+function propose(p,g){
+  prop=p;mode='prop';delete $('irep').dataset.touched;coolThumb=g||prevThumb;$('frame').className='ok';meter(1);
+  try{navigator.vibrate&&navigator.vibrate(40)}catch(e){}
+  $('iref').value=p.ref||'';$('icirc').value='';
+  $('irep').value=suggestRep(p.m&&TYPES[p.m.type]?p.m.type:'autre');
+  fillCard();$('card').hidden=false;
+  status(p.m?'Référence trouvée : valide ou corrige':'Référence hors catalogue : vérifie avant de valider');
+}
+function beep(){try{if(!audio)return;const o=audio.createOscillator(),gn=audio.createGain();o.frequency.value=880;gn.gain.value=.15;o.connect(gn).connect(audio.destination);o.start();o.stop(audio.currentTime+.09)}catch(e){}}
+function validate(){
+  const ref=norm($('iref').value);if(!ref){$('iref').focus();return}
+  const m=match(ref);
+  hist.push(JSON.stringify(state));if(hist.length>50)hist.shift();
+  const d={id:'d'+(state.seq++),ref:m?m.ref:ref,lu:prop&&prop.raw?norm(prop.raw):null,type:m&&TYPES[m.type]?m.type:'autre',calibre:calFrom(m),modules:(m&&m.mod)||1,repere:$('irep').value.trim().toUpperCase(),circuit:$('icirc').value.trim(),des:m?m.des:''};
+  row().devices.push(d);lastNewId=d.id;save();render();
+  beep();try{navigator.vibrate&&navigator.vibrate([30,40,30])}catch(e){}
+  $('card').hidden=true;prop=null;document.activeElement&&document.activeElement.blur&&document.activeElement.blur();
+  mode=stream?'cool':'idle';$('frame').className='';meter(0);
+  status(`Ajouté : ${d.ref}${d.repere?' ('+d.repere+')':''}. Passe à l'appareil suivant`);
+}
+function rescan(){$('card').hidden=true;prop=null;recent.length=0;stableN=0;mode=stream?'scan':'idle';$('frame').className='';status(stream?"Vise la référence d'un appareil":'Caméra arrêtée')}
+
+/* ---------- caméra ---------- */
+async function startCam(){
+  try{audio=audio||new(window.AudioContext||window.webkitAudioContext)()}catch(e){}
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){status('Caméra inaccessible : ouvre la page depuis une adresse https dans Chrome.');return}
+  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false})}
+  catch(e){status('Caméra refusée : '+((e&&(e.message||e.name))||e));return}
+  const v=$('video');v.srcObject=stream;try{await v.play()}catch(e){}
+  track=stream.getVideoTracks()[0];
+  const cap=track.getCapabilities?track.getCapabilities():{};
+  try{if(cap.focusMode&&cap.focusMode.includes('continuous'))await track.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}
+  if(cap.torch)$('torch').hidden=false;
+  if(cap.zoom){zooms=[1,1.5,2,3].filter(z=>z>=cap.zoom.min&&z<=cap.zoom.max);if(zooms.length>1)$('zoom').hidden=false}
+  $('start').hidden=true;mode='scan';status(ready?"Vise la référence d'un appareil":'Moteur de lecture en chargement…');
+}
+function loop(){tick().catch(()=>{}).finally(()=>setTimeout(loop,180))}
+
+/* ---------- événements ---------- */
+$('go').addEventListener('click',startCam);
+$('ok').addEventListener('click',validate);
+$('again').addEventListener('click',rescan);
+$('iref').addEventListener('input',()=>{fillCard();const m=match($('iref').value);if(m&&!$('irep').dataset.touched)$('irep').value=suggestRep(m.type)});
+$('irep').addEventListener('input',()=>{$('irep').dataset.touched='1'});
+$('sugg').addEventListener('click',e=>{const b=e.target.closest('[data-r]');if(!b)return;$('iref').value=b.dataset.r;fillCard();const m=match(b.dataset.r);if(m&&!$('irep').dataset.touched)$('irep').value=suggestRep(m.type)});
+$('iref').addEventListener('keydown',e=>{if(e.key==='Enter')validate()});
+$('manual').addEventListener('click',()=>{delete $('irep').dataset.touched;propose({raw:null,ref:'',m:null},prevThumb);status('Saisie manuelle');$('iref').focus()});
+$('undo').addEventListener('click',()=>{const r=row();if(!r.devices.length)return;hist.push(JSON.stringify(state));const d=r.devices.pop();save();render();status('Retiré : '+(d.ref||'appareil'))});
+$('nextrow').addEventListener('click',()=>{if(!row().devices.length)return;if(state.cur===state.rows.length-1)state.rows.push({devices:[]});state.cur++;save();render();rescan();status(`Rangée ${state.cur+1} : vise le premier appareil à gauche`)});
+$('rowname').addEventListener('click',()=>{state.cur=(state.cur+1)%state.rows.length;save();render()});
+$('torch').addEventListener('click',async()=>{try{torchOn=!torchOn;await track.applyConstraints({advanced:[{torch:torchOn}]});$('torch').textContent=torchOn?'Lampe ✓':'Lampe'}catch(e){torchOn=false}});
+$('zoom').addEventListener('click',async()=>{zoomIdx=(zoomIdx+1)%zooms.length;try{await track.applyConstraints({advanced:[{zoom:zooms[zoomIdx]}]});$('zoom').textContent='Zoom '+String(zooms[zoomIdx]).replace('.',',')+'×'}catch(e){}});
+$('openSheet').addEventListener('click',()=>{renderSheet();$('sheet').hidden=false});
+$('closeSheet').addEventListener('click',()=>{$('sheet').hidden=true;render()});
+function expMsg(t){$('expmsg').textContent=t;setTimeout(()=>{$('expmsg').textContent=''},3000)}
+$('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(JSON.stringify(exportObj(),null,2));expMsg('JSON copié')}catch(e){expMsg('Copie refusée : sélectionne le texte ci-dessous')}});
+function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)}
+$('dljson').addEventListener('click',()=>download(`releve-armoire-${localDate()}.json`,JSON.stringify(exportObj(),null,2),'application/json'));
+$('dlcsv').addEventListener('click',()=>{
+  const q=s=>'"'+String(s??'').replace(/"/g,'""')+'"';
+  const lines=['Rangée;Position;Repère;Référence;Lu;Désignation;Type;Calibre;Modules;Circuit'];
+  exportObj().rangees.forEach((r,i)=>r.appareils.forEach(d=>lines.push([i+1,d.position,d.repere,d.reference,d.reference_lue,d.designation,(TYPES[d.type]||TYPES.autre)[0],d.calibre,d.modules,d.circuit].map(q).join(';'))));
+  download(`releve-armoire-${localDate()}.csv`,'\ufeff'+lines.join('\r\n'),'text/csv');
+});
+$('reset').addEventListener('click',e=>{
+  const b=e.currentTarget;
+  if(!b.dataset.sure){b.dataset.sure='1';b.textContent='Confirmer : tout effacer';setTimeout(()=>{delete b.dataset.sure;b.textContent='Nouveau relevé'},4000);return}
+  hist.push(JSON.stringify(state));state.rows=[{devices:[]}];state.cur=0;save();renderSheet();render();delete b.dataset.sure;b.textContent='Nouveau relevé';expMsg('Relevé vidé');
+});
+$('catxt').addEventListener('input',e=>{state.catalogue=e.target.value;clearTimeout(catT);catT=setTimeout(()=>{parseCat();save()},300)});
+$('catfile').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;state.catalogue=await f.text();$('catxt').value=state.catalogue;parseCat();save();e.target.value=''});
+
+/* ---------- démarrage ---------- */
+load();parseCat();$('catxt').value=state.catalogue;render();
+initOCR();loop();
+}
+</script>
+</body>
+</html>
