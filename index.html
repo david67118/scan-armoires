@@ -548,7 +548,7 @@ table.bilan .num { text-align: right; white-space: nowrap; color: var(--muted); 
 #scan-band { position: absolute; inset: 32% 5%; display: flex; outline: 2px solid #65ecff; box-shadow: 0 0 0 500px #00132985; }
 #scan-band span { flex: 1; border-right: 1px dashed white; color: white; text-shadow: 0 1px 3px black; padding: 2px; }
 #scan-plan { overflow: auto; }
-#scan-plan > div { display: grid; grid-template-columns: 26px repeat(18, minmax(32px, 1fr)); gap: 2px; margin: 4px 0; }
+#scan-plan > div { display: grid; grid-template-columns: 26px repeat(36, minmax(22px, 1fr)); gap: 2px; margin: 4px 0; }
 #scan-plan button { background: var(--bg); color: var(--muted); min-height: 40px; border: 1px solid var(--line); border-radius: 4px; font-size: 11px; cursor: pointer; overflow-wrap: anywhere; }
 #scan-plan .target { border-color: var(--blue); }
 #scan-plan .known { background: var(--ok-soft); color: var(--ok); }
@@ -559,6 +559,7 @@ table.bilan .num { text-align: right; white-space: nowrap; color: var(--muted); 
 #scan.continuous #scan-video { object-fit: contain; }
 #scan.continuous .guided, #scan.continuous #scan-band, #scan:not(.continuous) .continuous-only { display: none; }
 #scan-overlay { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+#scan.calibrating #scan-overlay { cursor: crosshair; pointer-events: auto; background: #102238; touch-action: none; }
 #scan-review { display: flex; gap: 6px; overflow-x: auto; margin-block: 8px; }
 #scan-review button { padding: 5px; background: var(--warn-soft); border: 1px solid var(--line); border-radius: 6px; color: var(--fg); cursor: pointer; }
 #scan-review img { display: block; width: 140px; }
@@ -580,7 +581,7 @@ table.bilan .num { text-align: right; white-space: nowrap; color: var(--muted); 
 <dialog id="scan" aria-labelledby="scan-title">
   <div class="scan-line"><h2 id="scan-title">Scan du coffret</h2><button class="btn" id="scan-close">Fermer</button></div>
   <div class="scan-line"><label>Mode de lecture<select id="scan-mode"><option value="auto">Balayage continu</option><option value="grid">Grille guidée</option></select></label></div>
-  <p class="continuous-only">Commencez en haut à gauche. Gardez 3 à 5 appareils de face, logos bleus dans la moitié haute. Balayez lentement vers la droite avec deux appareils en commun. Reprenez chaque rail à gauche. Pour un appareil isolé ou sans trait bleu, utilisez la grille guidée.</p>
+  <p class="continuous-only">Commencez en haut à gauche. Filmez de face, logos bleus dans la moitié haute, en gardant les deux bords des appareils visibles. Balayez lentement vers la droite. Pour un appareil isolé ou une largeur imprécise, étalonnez sur un MFN710. Sans trait bleu, utilisez la grille guidée.</p>
   <p class="guided">De face, cadrez 4 ou 5 modules. Alignez les séparations sur les pointillés et les références sous le logo Hager au centre de la bande. Faites une pause à chaque zone. Rail 1 en haut, module 1 à gauche.</p>
   <div class="scan-line">
     <label>Rail<select id="scan-row"></select></label>
@@ -589,6 +590,7 @@ table.bilan .num { text-align: right; white-space: nowrap; color: var(--muted); 
     <button id="scan-next" class="btn">Suivant →</button>
   </div>
   <div id="scan-camera"><video id="scan-video" muted playsinline autoplay></video><div id="scan-band"></div><canvas class="continuous-only" id="scan-overlay"></canvas></div>
+  <div class="continuous-only"><div class="scan-line"><button class="btn" id="scan-calibrate">Étalonner 1 M</button><button class="btn" id="scan-auto-scale" hidden>Échelle auto</button><span id="scan-scale">Échelle auto</span></div></div>
   <div class="scan-line"><button id="scan-run" class="btn primary">Démarrer</button><button id="scan-retry" class="btn">Effacer la zone</button></div>
   <p id="scan-status" role="status"></p>
   <p id="scan-error" role="alert"></p>
@@ -604,8 +606,8 @@ table.bilan .num { text-align: right; white-space: nowrap; color: var(--muted); 
       <label>Référence<input id="scan-ref" required maxlength="24" list="scan-refs" autocapitalize="characters" autocomplete="off"></label>
       <datalist id="scan-refs"></datalist>
       <label>Rail<input id="scan-r" required type="number" min="1" max="4"></label>
-      <label>Début<input id="scan-s" required type="number" min="1" max="18"></label>
-      <label>Largeur<input id="scan-w" required type="number" min="1" max="18"></label>
+      <label>Début<input id="scan-s" required type="number" min="1" max="18.5" step="0.5"></label>
+      <label>Largeur (M)<input id="scan-w" required type="number" min="0.5" max="4" step="0.5"></label>
     </div>
     <div class="scan-line"><button class="btn" id="scan-save">Ajouter</button><button class="btn" type="button" id="scan-delete">Retirer</button>
       <button class="btn primary" type="button" id="scan-apply">Créer le tableau</button></div>
@@ -1189,7 +1191,7 @@ function faceCanvas(d) {
   g.fillStyle = "#e9ebee"; g.fillRect(0, 0, c.width, c.height);
   g.fillStyle = "#f6f7f8"; g.fillRect(0, X(20), c.width, X(45));
   for (let k = 0; k < d.w; k++) for (const y of [9, 76]) {
-    const cx = X(k * M + M / 2);
+    const cx = X((k + Math.min(1, d.w - k) / 2) * M);
     g.fillStyle = "#7d848c"; g.beginPath(); g.arc(cx, X(y), X(3.6), 0, 7); g.fill();
     g.strokeStyle = "#3b4148"; g.lineWidth = X(0.7); g.beginPath(); g.moveTo(cx - X(2.4), X(y)); g.lineTo(cx + X(2.4), X(y)); g.stroke();
   }
@@ -1297,8 +1299,9 @@ const railX0 = r => ENCX ? ENCX.rails[r].x0 : -U() / 2;   // début du premier m
 const slotPos = (r, s, w) => new THREE.Vector3(railX0(r) + (s + w / 2) * M, rowY(r), ENCX ? ENCX.rails[r].dz : 0);
 const fits = (r, s, w, ex) => r >= 0 && r < cfg.rows && s >= 0 && s + w <= cfg.width &&
   !products.some(p => p !== ex && p.row === r && s < p.slot + p.def.w && p.slot < s + w);
-function firstFree(w) { for (let r = 0; r < cfg.rows; r++) for (let s = 0; s + w <= cfg.width; s++) if (fits(r, s, w)) return { r, s }; return null; }
-function nearestInRow(r, want, w, ex) { for (let d = 0; d <= cfg.width; d++) for (const s of [want - d, want + d]) if (fits(r, s, w, ex)) return s; return null; }
+function firstFree(w) { for (let r = 0; r < cfg.rows; r++) for (let s = 0; s + w <= cfg.width; s += .5) if (fits(r, s, w)) return { r, s }; return null; }
+function nearestInRow(r, want, w, ex) { for (let d = 0; d <= cfg.width; d += .5) for (const s of [want - d, want + d]) if (fits(r, s, w, ex)) return s; return null; }
+const halfGrid = r => products.some(p => p.row === r && (!Number.isInteger(p.slot) || !Number.isInteger(p.def.w)));
 const ordered = () => products.filter(p => p.row >= 0).sort((a, b) => a.row - b.row || a.slot - b.slot);
 function computeRefs() {
   const n = {};
@@ -1467,7 +1470,7 @@ function renderSel() {
   }
   const p = selected; $("selcard").hidden = !p; if (!p) return;
   $("sc-rep").textContent = p.rep || "";
-  $("sc-pos").textContent = `Rangée ${p.row + 1} · module ${p.slot + 1}${p.def.w > 1 ? "–" + (p.slot + p.def.w) : ""}`;
+  $("sc-pos").textContent = `Rangée ${p.row + 1} · module ${fmt(p.slot + 1)} · ${fmt(p.def.w)} M`;
   $("sc-name").textContent = p.def.name; $("sc-ref").textContent = `${KINDS[p.def.kind]?.[0] || "Autre appareil"} · ${p.def.ref || "générique"}`;
   $("sc-rating").textContent = p.def.rating || "—";
   if (document.activeElement !== $("sc-circuit")) $("sc-circuit").value = p.circuit;
@@ -1655,11 +1658,11 @@ function syncUI() {
   $("reserve").innerHTML = free >= 0.2 ? `<span class="chip ok">Réserve ${pct} % · règle des 20 % respectée</span>` : `<span class="chip warn">Réserve ${pct} % · moins de 20 % libres</span>`;
   const rows = $("rows"); rows.innerHTML = "";
   for (let r = 0; r < cfg.rows; r++) {
-    const occ = new Array(cfg.width).fill(0);
-    products.filter(p => p.row === r).forEach(p => { for (let k = 0; k < p.def.w; k++) occ[p.slot + k] = k === 0 ? 2 : 1; });
-    const n = occ.filter(Boolean).length, wrap = document.createElement("div"); wrap.className = "rowm";
+    const scale = halfGrid(r) ? 2 : 1, occ = new Array(cfg.width * scale).fill(0);
+    products.filter(p => p.row === r).forEach(p => { for (let k = 0; k < p.def.w * scale; k++) occ[p.slot * scale + k] = k === 0 ? 2 : 1; });
+    const n = occ.filter(Boolean).length / scale, wrap = document.createElement("div"); wrap.className = "rowm";
     wrap.innerHTML = `<div class="h"><span>Rangée ${r + 1}</span><span>${n} / ${cfg.width}</span></div>`;
-    const cells = document.createElement("div"); cells.className = "cells"; cells.style.gridTemplateColumns = `repeat(${cfg.width}, 1fr)`;
+    const cells = document.createElement("div"); cells.className = "cells"; cells.style.gridTemplateColumns = `repeat(${occ.length}, 1fr)`;
     occ.forEach(v => { const i = document.createElement("i"); if (v) i.className = v === 2 ? "on start" : "on"; cells.appendChild(i); });
     wrap.appendChild(cells); rows.appendChild(wrap);
   }
@@ -1670,6 +1673,7 @@ function syncUI() {
   const counts = {}; products.forEach(p => { counts[p.def.id] = (counts[p.def.id] || 0) + 1; });
   const nBlanks = buildBlanks(); if (nBlanks) line(nBlanks, "Obturateur 0,5 module", "S35S");
   [...CATALOG, ...IMPORTED].filter(d => counts[d.id]).forEach(d => line(counts[d.id], d.name, d.ref || "Générique"));
+  for (const id of Object.keys(counts)) if (id.startsWith("scan:")) line(counts[id], DEF[id].name, `${fmt(DEF[id].w)} M`);
   if (selected && !products.includes(selected)) selected = null;
   applyAutoParents(); ensureConns(); computeRuns(); computeVRuns(); computeNets();
   const bc = {};
@@ -1719,7 +1723,7 @@ function pasteClip() {
   const items = clip.items.filter(it => DEF[it.defId]);
   if (!items.length) return toast("Les produits copiés ne sont plus au catalogue");
   let anchor = null;   // même disposition relative, à la première place qui convient
-  for (let r0 = 0; r0 < cfg.rows && !anchor; r0++) for (let s0 = 0; s0 < cfg.width && !anchor; s0++)
+  for (let r0 = 0; r0 < cfg.rows && !anchor; r0++) for (let s0 = 0; s0 < cfg.width && !anchor; s0 += .5)
     if (items.every(it => fits(r0 + it.dr, s0 + it.ds, DEF[it.defId].w))) anchor = [r0, s0];
   const map = {}, made = [];
   for (const it of items) {
@@ -1778,7 +1782,8 @@ function snapAt(e, w, ex, offset) {
   let best = -1, bd = Infinity;
   for (let r = 0; r < cfg.rows; r++) { const d = Math.abs(pt.y - rowY(r)); if (d < bd) { bd = d; best = r; } }
   if (bd > (ENCX ? 75 : PITCH / 2)) return { pt };
-  const want = Math.min(cfg.width - w, Math.max(0, Math.round((pt.x - railX0(best)) / M - w / 2)));
+  const scale = halfGrid(best) || !Number.isInteger(w) ? 2 : 1;
+  const want = Math.min(cfg.width - w, Math.max(0, Math.round(((pt.x - railX0(best)) / M - w / 2) * scale) / scale));
   return { pt, r: best, s: nearestInRow(best, want, w, ex) };
 }
 let marquee = null, toggleClick = false;
@@ -3171,16 +3176,17 @@ const SLOT_H = 30, SLOT_S = 8;   // hauteur de la bande (mm), pixels par mm
 const slotBusy = (r, s) => products.some(p => p.row === r && s >= p.slot && s < p.slot + p.def.w);
 function drawSlotRow(m) {
   const r = m.userData.row, c = m.material.map.image, g = c.getContext("2d"), S = SLOT_S, cw = M * S;
+  const step = halfGrid(r) ? .5 : 1;
   g.clearRect(0, 0, c.width, c.height);
-  g.textAlign = "center"; g.textBaseline = "middle"; g.font = `600 ${Math.round(7.5 * S)}px Roboto, Arial, sans-serif`;
-  for (let k = 0; k < cfg.width; k++) {
+  g.textAlign = "center"; g.textBaseline = "middle"; g.font = `600 ${Math.round(7.5 * S * step)}px Roboto, Arial, sans-serif`;
+  for (let k = 0; k < cfg.width; k += step) {
     const x = k * cw, tgt = SLOTS.target?.r === r && SLOTS.target.s === k, hov = SLOTS.hover?.r === r && SLOTS.hover.s === k;
     if (!SLOTS.all && !tgt && !hov) continue;   // au repos : seulement la position survolée ou choisie
     g.fillStyle = tgt ? "rgba(240,125,0,.55)" : hov ? "rgba(26,154,214,.32)" : "rgba(26,154,214,.10)";
     g.strokeStyle = tgt ? "rgba(240,125,0,.95)" : "rgba(26,154,214,.55)"; g.lineWidth = 1.4 * S / 4;
     const ix = 1.1 * S, iy = 1.2 * S;
-    g.beginPath(); g.roundRect(x + ix, iy, cw - 2 * ix, c.height - 2 * iy, 1.2 * S); g.fill(); g.stroke();
-    g.fillStyle = tgt ? "#fff" : "rgba(19,56,90,.85)"; g.fillText(String(k + 1), x + cw / 2, c.height / 2 + 0.3 * S);
+    g.beginPath(); g.roundRect(x + ix, iy, cw * step - 2 * ix, c.height - 2 * iy, 1.2 * S); g.fill(); g.stroke();
+    g.fillStyle = tgt ? "#fff" : "rgba(19,56,90,.85)"; g.fillText(fmt(k + 1), x + cw * step / 2, c.height / 2 + 0.3 * S, cw * step - 2 * ix);
   }
   m.material.map.needsUpdate = true;
 }
@@ -3199,7 +3205,7 @@ function slotAt(clientX, clientY) {   // place libre sous le pointeur
   if (!slotGroup.visible || !slotGroup.children.length) return null;
   const rc = cvs.getBoundingClientRect(); ndc.set(((clientX - rc.left) / rc.width) * 2 - 1, -((clientY - rc.top) / rc.height) * 2 + 1); ray.setFromCamera(ndc, camera);
   const h = ray.intersectObjects(slotGroup.children, false)[0]; if (!h) return null;
-  const r = h.object.userData.row, s = Math.floor((h.point.x - railX0(r)) / M);
+  const r = h.object.userData.row, scale = halfGrid(r) ? 2 : 1, s = Math.floor((h.point.x - railX0(r)) * scale / M) / scale;
   return s >= 0 && s < cfg.width && !slotBusy(r, s) ? { r, s } : null;
 }
 function redrawSlots() { slotGroup.children.forEach(drawSlotRow); }
@@ -4688,13 +4694,9 @@ const blankGeo = new THREE.BoxGeometry(BLANK_W - 0.35, 44.6, 2.2);
 const blankMat = new THREE.MeshStandardMaterial({ color: 0xe4e7ea, roughness: 0.62 });
 const gripGeo = new THREE.BoxGeometry(BLANK_W * 0.42, 1.2, 0.5);
 const gripMat = new THREE.MeshStandardMaterial({ color: 0xccd1d6, roughness: 0.7 });
-function freeSlots() {   // modules libres par rangée
+function freeSlots() {   // demi-modules libres par rangée
   const out = [];
-  for (let r = 0; r < cfg.rows; r++) {
-    const occ = new Array(cfg.width).fill(false);
-    products.filter(p => p.row === r).forEach(p => { for (let k = 0; k < p.def.w; k++) occ[p.slot + k] = true; });
-    occ.forEach((o, s) => { if (!o) out.push([r, s]); });
-  }
+  for (let r = 0; r < cfg.rows; r++) for (let s = 0; s < cfg.width; s += .5) if (!slotBusy(r, s)) out.push([r, s]);
   return out;
 }
 function buildBlanks() {   // pose 2 pièces par module libre, à fleur de la face du plastron ; renvoie le nombre de pièces
@@ -4703,15 +4705,13 @@ function buildBlanks() {   // pose 2 pièces par module libre, à fleur de la fa
   if (!cfg.blanks) return 0;
   const free = freeSlots();
   free.forEach(([r, s]) => {
-    for (let h = 0; h < 2; h++) {
-      const b = new THREE.Mesh(blankGeo, blankMat);
-      b.position.set(railX0(r) + (s + (h + 0.5) / 2) * M, rowY(r), 3.5 - 1.1 + (ENCX ? ENCX.rails[r].dz : 0));
-      b.receiveShadow = true;
-      const grip = new THREE.Mesh(gripGeo, gripMat); grip.position.set(0, 18, 1.25); b.add(grip);   // encoche de préhension
-      addEdges(b, true); blanksGroup.add(b);
-    }
+    const b = new THREE.Mesh(blankGeo, blankMat);
+    b.position.set(railX0(r) + (s + .25) * M, rowY(r), 3.5 - 1.1 + (ENCX ? ENCX.rails[r].dz : 0));
+    b.receiveShadow = true;
+    const grip = new THREE.Mesh(gripGeo, gripMat); grip.position.set(0, 18, 1.25); b.add(grip);
+    addEdges(b, true); blanksGroup.add(b);
   });
-  return free.length * 2;
+  return free.length;
 }
 function setPlastronDepth(v) {
   cfg.plastronD = Math.min(62, Math.max(30, Math.round(v * 2) / 2));
@@ -6538,7 +6538,7 @@ $("ew-cams").onclick = e => { const v = e.target.closest(".pill")?.dataset.v; if
 
 // ---------- scan guidé : le repère est la grille du rail, pas le mouvement du téléphone ----------
 function scannedDefinition(id) {
-  const match = /^scan:(1[0-8]|[1-9]):([A-Z0-9][A-Z0-9.-]{2,23})$/.exec(id);
+  const match = /^scan:(1[0-8]|[1-9]|[0-3]\.5):([A-Z0-9][A-Z0-9.-]{2,23})$/.exec(id);
   if (!match) return null;
   const [, width, ref] = match;
   return DEF[id] = { id, ref, w: +width, name: `${ref} · à vérifier`, kind: "other", prefix: "A",
@@ -6550,7 +6550,13 @@ const scanError = txt => $("scan-error").textContent = txt;
 const scanRef = value => value.trim().toUpperCase().replace(/\s/g, "");
 let scanSelection, scanWorker, scanRunning = false, scanSession = 0, scanZone = 0;
 let scanVotes = new Map(), sweep;
+let calibration = null, scanPitch = 0;
 const continuous = () => $("scan-mode").value === "auto";
+const halfModule = value => Math.round(value * 2) / 2;
+function referenceWidth(ref) {
+  if (ref === "MFN710") return 1;
+  return scanCatalog.get(ref)?.w;
+}
 function scanArea() {
   const r = +$("scan-row").value - 1, s = +$("scan-start").value - 1;
   return { r, s, n: Math.min(18 - s, +$("scan-size").value) };
@@ -6563,9 +6569,10 @@ function overlaps(a, b) {
   return a !== b && a.r === b.r && a.s < b.s + b.w && b.s < a.s + a.w;
 }
 function scanWidth() {
-  const d = scanCatalog.get(scanRef($("scan-ref").value));
-  $("scan-w").readOnly = !!d;
-  if (d) $("scan-w").value = d.w;
+  const w = referenceWidth(scanRef($("scan-ref").value));
+  $("scan-w").readOnly = !!w;
+  if (w) $("scan-w").value = w;
+  else if (scanSelection) $("scan-w").value = scanSelection.w;
 }
 function editScan(item, r, s) {
   scanSelection = item;
@@ -6587,14 +6594,14 @@ function drawScan() {
   for (let r = 0; r < 4; r++) {
     const line = document.createElement("div");
     line.dataset.rail = `R${r + 1}`;
-    for (let s = 0; s < 18; s++) {
+    for (let s = 0; s < 18; s += .5) {
       const item = scanItems.find(p => p.r === r && p.s === s);
       if (!item && scanItems.some(p => p.r === r && p.s < s && p.s + p.w > s)) continue;
       const b = document.createElement("button");
-      b.textContent = item ? item.ref || "?" : s + 1;
-      b.title = `Rail ${r + 1}, module ${s + 1}` + (item ? ` · ${item.ref}` : "");
+      b.textContent = item ? `${item.ref || "?"} · ${fmt(item.w)} M` : Number.isInteger(s) ? s + 1 : "½";
+      b.title = `Rail ${r + 1}, module ${fmt(s + 1)}` + (item ? ` · ${item.ref} · ${fmt(item.w)} M` : "");
       b.setAttribute("aria-label", b.title);
-      b.style.gridColumn = `${s + 2} / span ${Math.min(item?.w || 1, 18 - s)}`;
+      b.style.gridColumn = `${2 * s + 2} / span ${2 * Math.min(item?.w || .5, 18 - s)}`;
       if (continuous() ? r === scanArea().r : inScanArea({ r, s })) b.classList.add("target");
       if (item) {
         b.classList.add(scanCatalog.has(item.ref) ? "known" : "unknown");
@@ -6618,7 +6625,7 @@ function drawScan() {
     const button = document.createElement("button"), image = new Image();
     image.src = p.photo;
     image.alt = `Étiquette rail ${p.r + 1} module ${p.s + 1}`;
-    button.append(image, `R${p.r + 1} · M${p.s + 1} · ${p.ref || "?"}${p.checked ? " ✓" : ""}`);
+    button.append(image, `R${p.r + 1} · M${fmt(p.s + 1)} · ${p.ref || "?"} · ${fmt(p.w)} M${p.checked ? " ✓" : ""}`);
     button.classList.toggle("checked", !!p.checked);
     button.onclick = () => { pauseScan(); editScan(p, p.r, p.s); $("scan-ref").focus(); };
     review.append(button);
@@ -6628,6 +6635,7 @@ function drawScan() {
   $("scan-apply").disabled = !scanItems.length || invalid || scanRunning || pending.length > 0;
 }
 function resetScanZone() {
+  endCalibration();
   scanZone++; scanVotes.clear();
   const { r, s, n } = scanArea();
   $("scan-band").replaceChildren();
@@ -6643,7 +6651,7 @@ function resetScanZone() {
   $("scan-next").textContent = continuous() ? "Rail suivant" : "Suivant →";
   $("scan-next").disabled = r === 3 && (continuous() || s + n === 18);
   editScan(null, r, s); drawScan();
-  $("scan-plan").scrollLeft = s * 34;
+  $("scan-plan").scrollLeft = s * 48;
 }
 function pauseScan() {
   scanRunning = false; scanZone++; scanVotes.clear();
@@ -6652,12 +6660,58 @@ function pauseScan() {
   drawScan();
 }
 function stopScan() {
+  endCalibration();
   scanSession++;
   video.srcObject?.getTracks().forEach(t => t.stop());
   video.srcObject = null;
   scanWorker?.terminate(); scanWorker = null;
   pauseScan();
 }
+function endCalibration() {
+  calibration = null;
+  scan.classList.remove("calibrating");
+  $("scan-run").disabled = false;
+  $("scan-calibrate").textContent = "Étalonner 1 M";
+  $("scan-auto-scale").hidden = !scanPitch;
+  $("scan-scale").textContent = scanPitch ? "1 M étalonné · Gardez la même distance et le même zoom." : "Échelle auto";
+  $("scan-overlay").width = 0;
+}
+$("scan-auto-scale").onclick = () => {
+  scanPitch = 0; pauseScan(); resetScanZone();
+};
+$("scan-calibrate").onclick = () => {
+  if (calibration) { endCalibration(); scanStatus("Étalonnage annulé."); return; }
+  if (video.readyState < 2 || !scanWorker) return scanStatus("Attendez le démarrage de la caméra et de la lecture.");
+  pauseScan();
+  const overlay = $("scan-overlay");
+  overlay.width = video.videoWidth; overlay.height = video.videoHeight;
+  overlay.getContext("2d").drawImage(video, 0, 0);
+  calibration = {};
+  scan.classList.add("calibrating");
+  $("scan-run").disabled = true;
+  $("scan-calibrate").textContent = "Annuler";
+  scanStatus("Image figée. Touchez le bord gauche d’un MFN710 ou d’un appareil de 1 M.");
+};
+$("scan-overlay").onclick = e => {
+  if (!calibration) return;
+  const overlay = e.currentTarget, rect = overlay.getBoundingClientRect();
+  const scale = Math.min(rect.width / overlay.width, rect.height / overlay.height);
+  const x = (e.clientX - rect.left - rect.width / 2) / scale + overlay.width / 2;
+  const y = (e.clientY - rect.top - rect.height / 2) / scale + overlay.height / 2;
+  if (x < 0 || x > overlay.width || y < 0 || y > overlay.height) return scanStatus("Touchez l’appareil dans l’image, hors des bandes latérales.");
+  if (calibration.left == null) {
+    calibration.left = x;
+    const pen = overlay.getContext("2d");
+    pen.fillStyle = "#65ecff"; pen.fillRect(x, 0, 2 / scale, overlay.height);
+    scanStatus("Touchez maintenant le bord droit du même appareil de 1 M.");
+    return;
+  }
+  const pitch = 432 * (x - calibration.left) / overlay.width;
+  if (pitch < 432 / 14 || pitch > 432 * .55) return scanStatus("Largeur invalide. Touchez le bord droit ou annulez et recadrez sur 3 à 5 modules.");
+  scanPitch = pitch;
+  resetScanZone();
+  scanStatus("Échelle enregistrée. Effacez le rail si nécessaire, puis reprenez au module de départ.");
+};
 function sharpenScan(ctx) {
   const { width, height } = ctx.canvas;
   const image = ctx.getImageData(0, 0, width, height), pixels = image.data;
@@ -6695,9 +6749,9 @@ function readScanWords(blocks, width) {
     for (const line of paragraph.lines) for (const [index, word] of line.words.entries()) {
       const { ref, confidence } = scanMark(line.words, index, width / n), known = scanCatalog.get(ref);
       if (!known && (!/^[A-Z]{2,5}\d{2,5}[A-Z0-9]{0,5}$/.test(ref) || confidence < 55)) continue;
-      const w = known?.w || (/^CD[AC]74[23]F$/.test(ref) ? 2 : 1);
+      const w = referenceWidth(ref) || (/^CD[AC]74[23]F$/.test(ref) ? 2 : 1);
       // Le début du marquage est généralement sur le premier module, même sur un appareil large.
-      const slot = s + Math.floor(word.bbox.x0 * n / width);
+      const slot = s + Math.floor(word.bbox.x0 * n * 2 / width) / 2;
       if (slot < s || slot >= s + n || scanItems.some(p => p.r === r && p.s === slot)) continue;
       const score = confidence + (known ? 100 : 0);
       if (!candidates.has(slot) || score > candidates.get(slot).score)
@@ -6715,7 +6769,8 @@ function readScanWords(blocks, width) {
     : "Centrez les références dans la bande. Si nécessaire, cadrez moins de modules et évitez les reflets.");
 }
 // Les traits bleus à gauche du logo donnent une origine par appareil et une échelle locale.
-function blueMarks({ data, width, height }) {
+function blueMarks(frame, calibrated) {
+  const { data, width, height } = frame;
   const mask = new Uint8Array(width * height), marks = [];
   for (let i = width; i < mask.length - width; i++) {
     const j = i * 4, red = data[j], green = data[j + 1], blue = data[j + 2];
@@ -6738,13 +6793,63 @@ function blueMarks({ data, width, height }) {
       }
     }
     const w = right - left + 1, h = bottom - top + 1;
-    if (left < 2 || right >= width - 2 || w < 12 || h < 3 || w / h < 2.65) continue;
-    const modules = w / h > 7 ? 2 : 1, pitch = w / (modules === 2 ? 1.32 : .35);
-    if (modules === 1 ? count < .72 * w * h || color < 37 * count : count < .42 * w * h) continue;
-    if (pitch < width / 14 || pitch > width * .55) continue;
-    marks.push({ x: left, y: (top + bottom) / 2, pitch, modules });
+    if (left < 2 || right >= width - 2 || w < 8 || h < 3 || w / h < 1.6) continue;
+    if (w / h <= 7 ? count < .72 * w * h || color < 37 * count : count < .42 * w * h) continue;
+    const thickness = count / w;
+    if (thickness > width * .04) continue;
+    const standard = w / h >= 2.65 && w / h <= 6.5;
+    marks.push({ x: left, y: (top + bottom) / 2, bar: w, thickness, standard });
   }
-  return marks.sort((a, b) => a.x - b.x);
+  const result = [];
+  for (const mark of marks) {
+    const peers = marks.filter(p => p.standard && Math.abs(p.y - mark.y) < mark.thickness * 4 &&
+      Math.abs(p.thickness - mark.thickness) < mark.thickness * .55);
+    const scales = peers.map(p => p.bar / .35).sort((a,b) => a - b);
+    const scale = scales[Math.floor(scales.length / 2)] || mark.thickness / .08;
+    const nominal = halfModule(mark.bar / scale + .66);
+    const longPitch = nominal >= 1.5 ? mark.bar / (nominal - .66) : scale;
+    const pitch = calibrated || (mark.standard ? mark.bar / .35 : longPitch);
+    if (pitch < width / 14 || pitch > width * .55 || mark.thickness < pitch * .035 || mark.thickness > pitch * .14) continue;
+    mark.pitch = pitch;
+    result.push(mark);
+  }
+  result.sort((a, b) => a.x - b.x);
+  for (const mark of result) {
+    const next = result.find(p => p.x > mark.x && Math.abs(mark.y - p.y) < .25 * mark.pitch &&
+      p.pitch > mark.pitch * .66 && p.pitch < mark.pitch * 1.5);
+    mark.modules = measureScanWidth(frame, mark, next?.x ?? width);
+  }
+  return result;
+}
+function measureScanWidth({ data, width, height }, mark, limit) {
+  const { x, y, bar, pitch } = mark;
+  const left = x - .065 * pitch, spread = Math.max(2, Math.round(.045 * pitch));
+  const top = Math.max(0, Math.round(y - .15 * pitch)), bottom = Math.min(height, Math.round(y + .42 * pitch));
+  // Chercher un joint vertical persistant, et non le début du prochain logo : il peut y avoir du vide.
+  for (let m = .5; m <= 4; m += .5) {
+    const edge = left + pitch * m;
+    const tolerance = pitch * Math.min(.21, .10 + m * .035);
+    if (edge - tolerance >= limit - spread) break;
+    if (edge + tolerance < x + bar) continue;
+    for (let col = Math.max(Math.ceil(x + bar), Math.round(edge - tolerance)); col <= edge + tolerance && col < limit - spread; col++) {
+      let hits = 0, above = 0, below = 0;
+      for (let row = top; row < bottom; row++) {
+        const i = 4 * (row * width + col) + 1;
+        const a = data[i - 4 * spread], b = data[i + 4 * spread], v = data[i];
+        if (Math.min(a, b) - v > 14 || (Math.abs(a - b) > 32 && Math.abs(data[i - 4] - data[i + 4]) > 12)) {
+          hits++;
+          if (row < y) above++;
+          if (row > y + .18 * pitch) below++;
+        }
+      }
+      if (hits > .48 * (bottom - top) && above >= .045 * pitch && below >= .06 * pitch) {
+        mark.joint = true;
+        return m;
+      }
+    }
+  }
+  // Sans joint lisible, le marquage classique réserve environ 0,66 M au logo à droite.
+  return bar < pitch * .24 ? .5 : Math.min(4, halfModule(bar / pitch + .66));
 }
 // Le profil de luminosité des rangées reste exploitable pendant les passages flous.
 function railMotion(state, { data, width, height }) {
@@ -6770,7 +6875,7 @@ function trackRail(state, marks, height, motion) {
   // Regrouper les repères alignés, même avec une légère perspective.
   const groups = marks.map(a => marks.filter(b => Math.abs(a.y - b.y) < .25 * a.pitch &&
     b.pitch > .66 * a.pitch && b.pitch < 1.5 * a.pitch));
-  const line = groups.filter(g => g.length >= 2 && g[0].y < height * .72)
+  const line = groups.filter(g => (g.length >= 2 || state.calibrated) && g[0].y < height * .72)
     .sort((a, b) => b.length - a.length || Math.abs(a[0].y - height * .35) - Math.abs(b[0].y - height * .35))[0];
   if (!line) return [];
   const y = line[0].y / height;
@@ -6783,8 +6888,9 @@ function trackRail(state, marks, height, motion) {
   line[0].slot = 0;
   for (let i = 1; i < line.length; i++) {
     const a = line[i - 1], b = line[i], distance = (b.x - a.x) * 2 / (a.pitch + b.pitch);
-    if (distance < a.modules - .4) return [];
-    b.slot = a.slot + Math.round(distance);
+    if (distance < .35) return [];
+    const adjacent = Math.abs(distance - a.modules) < .31;
+    b.slot = a.slot + (adjacent ? a.modules : halfModule(distance));
   }
   let offset = state.start;
   if (state.last) {
@@ -6792,7 +6898,7 @@ function trackRail(state, marks, height, motion) {
     const predicted = state.dx || 0;
     for (const a of state.last) for (const b of line) {
       const residual = Math.abs(b.x - a.x - predicted);
-      if (a.modules !== b.modules || residual > a.pitch * .83) continue;
+      if (residual > a.pitch * .83) continue;
       const shift = a.slot - b.slot;
       votes.set(shift, (votes.get(shift) || 0) + 1 - .8 * residual / a.pitch);
     }
@@ -6812,9 +6918,9 @@ function scanCrop(source, mark, scale) {
   canvas.width = 174; canvas.height = 56;
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   ctx.fillStyle = "white"; ctx.fillRect(0, 0, canvas.width, canvas.height);
-  const pitch = mark.pitch * scale;
+  const pitch = mark.pitch * scale, cropWidth = Math.min(.75, mark.modules - .05);
   ctx.drawImage(source, mark.x * scale - .045 * pitch, mark.y * scale + .072 * pitch,
-    .75 * pitch, .174 * pitch, 9, 8, 156, 40);
+    cropWidth * pitch, .174 * pitch, 9, 8, 156, 40);
   const image = ctx.getImageData(9, 8, 156, 40), pixels = image.data;
   const gray = new Uint8Array(156 * 40), hist = new Uint16Array(256);
   for (let i = 0; i < gray.length; i++) {
@@ -6889,7 +6995,7 @@ function suggestScan(canvas, modules) {
 }
 function updateSuggestion(track) {
   const item = track.item;
-  if (!item || item.checked) return false;
+  if (!item || item.checked || !item.photo) return false;
   const votes = new Map();
   for (const sample of track.best) {
     const match = sample.match;
@@ -6899,16 +7005,18 @@ function updateSuggestion(track) {
   const visual = leaders.length && leaders[0][1] >= 3 && leaders[0][1] > (leaders[1]?.[1] || 0) ? leaders[0][0] : "";
   const text = [...track.reads].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1])[0]?.[0];
   const ref = text && visual && text !== visual && !scanCatalog.has(text) ? "" : text || visual;
-  if (ref === item.ref) return false;
+  const w = referenceWidth(ref) || track.modules;
+  if (ref === item.ref && w === item.w) return false;
   item.ref = ref;
-  item.w = scanCatalog.get(ref)?.w || track.modules;
+  item.w = w;
   return true;
 }
 function sweepFrame(ctx) {
   const { width, height } = ctx.canvas;
   ctx.drawImage(video, 0, 0, width, height);
   const frame = ctx.getImageData(0, 0, width, height);
-  const marks = trackRail(sweep, blueMarks(frame), height, railMotion(sweep, frame));
+  sweep.calibrated = !!scanPitch;
+  const marks = trackRail(sweep, blueMarks(frame, scanPitch), height, railMotion(sweep, frame));
   const overlay = $("scan-overlay");
   if (overlay.width !== width || overlay.height !== height) {
     overlay.width = width; overlay.height = height;
@@ -6917,7 +7025,7 @@ function sweepFrame(ctx) {
   pen.clearRect(0, 0, width, height);
   if (sweep.row > 3) { pauseScan(); scanStatus("Limite de quatre rails atteinte. Vérifiez le plan."); return; }
   if (!marks.length) {
-    scanStatus("Gardez au moins deux logos bleus visibles. Si le suivi est perdu, revenez lentement en arrière ou choisissez le rail.");
+    scanStatus(scanPitch ? "Centrez le trait bleu dans la moitié haute ou repassez en échelle auto." : "Gardez deux logos bleus visibles ou étalonnez sur un appareil de 1 M.");
     return;
   }
   const r = sweep.row;
@@ -6933,29 +7041,36 @@ function sweepFrame(ctx) {
     if (s < 0 || s + modules > 18) {
       pauseScan(); scanStatus("Hors grille. Ajustez le module de départ et vérifiez le rail."); return;
     }
-    if (x + .74 * pitch > width || y + .25 * pitch > height) continue;
+    if (x + Math.min(.74, modules - .08) * pitch > width || y + .25 * pitch > height) continue;
     const key = `${r}:${s}`;
     if (!sweep.tracks.has(key)) sweep.tracks.set(key, {
-      modules, best: [], reads: new Map(), attempts: 0,
+      modules, widths: [], best: [], reads: new Map(), attempts: 0,
       item: scanItems.find(p => p.r === r && p.s === s)
     });
     const track = sweep.tracks.get(key);
     pen.lineWidth = 2; pen.strokeStyle = track.item?.ref ? "#75ffa3" : "#65ecff";
-    pen.strokeRect(x - 2, y - .07 * pitch, .78 * pitch, .34 * pitch);
+    track.widths.push({ modules, joint: mark.joint });
+    if (track.widths.length > 11) track.widths.shift();
+    const joints = track.widths.filter(sample => sample.joint);
+    const widths = (joints.length >= 3 ? joints : track.widths).map(sample => sample.modules).sort((a,b) => a - b);
+    track.modules = widths[Math.floor(widths.length / 2)];
+    if (updateSuggestion(track)) changed = true;
+    const measured = track.item?.w || track.modules;
+    pen.strokeRect(x - .065 * pitch, y - .07 * pitch, measured * pitch, .34 * pitch);
     pen.fillStyle = pen.strokeStyle; pen.font = "bold 14px Arial";
-    pen.fillText(`M${s + 1}`, x, y - .1 * pitch);
-    if (track.modules !== modules || track.item?.checked || (track.item && !track.item.photo)) continue;
-    const sample = scanCrop(video, mark, video.videoWidth / width);
+    pen.fillText(`${joints.length >= 3 || referenceWidth(track.item?.ref) ? "" : "≈ "}${fmt(measured)} M`, x, y - .1 * pitch);
+    if (track.item?.checked || (track.item && !track.item.photo)) continue;
+    const sample = scanCrop(video, { ...mark, modules: measured }, video.videoWidth / width);
     if (track.best.length >= 6 && sample.quality <= track.best[5].quality) continue;
-    sample.match = suggestScan(sample.canvas, modules);
+    sample.match = suggestScan(sample.canvas, track.modules);
     track.best.push(sample);
     track.best.sort((a, b) => b.quality - a.quality);
     if (track.best.length > 6) track.best.pop();
     if (track.best.length < 3) continue;
     if (!track.item) {
-      track.item = { r, s, w: modules, ref: "" };
+      track.item = { r, s, w: track.modules, ref: "" };
       scanItems.push(track.item);
-      $("scan-plan").scrollLeft = Math.max(0, (s + modules) * 34 + 26 - $("scan-plan").clientWidth);
+      $("scan-plan").scrollLeft = Math.max(0, (s + measured) * 48 + 26 - $("scan-plan").clientWidth);
       changed = true;
     }
     if (!track.item.photo || track.best[0] === sample) {
@@ -6965,7 +7080,7 @@ function sweepFrame(ctx) {
     if (updateSuggestion(track)) changed = true;
   }
   if (changed) drawScan();
-  scanStatus(`Rail ${r + 1} · ${scanItems.filter(p => p.r === r).length} appareil(s). Continuez lentement, puis faites Pause pour vérifier.`);
+  scanStatus(`Rail ${r + 1} · ${scanItems.filter(p => p.r === r).length} appareil(s). ≈ : largeur estimée, cadrez les bords. Pause pour vérifier.`);
 }
 async function readSweep(session, worker) {
   while (session === scanSession) {
@@ -7051,6 +7166,7 @@ async function startScan() {
   } catch (error) { failed(error); }
 }
 $("scan-open").onclick = () => {
+  scanPitch = 0;
   scanCatalog.clear();
   for (const d of [...CATALOG, ...IMPORTED]) if (d.ref) scanCatalog.set(scanRef(d.ref), d);
   $("scan-refs").replaceChildren(...[...scanCatalog.keys()].map(ref => new Option(ref, ref)));
@@ -7059,8 +7175,8 @@ $("scan-open").onclick = () => {
   $("scan-size").value = 5;
   scan.showModal(); resetScanZone(); startScan();
 };
-for (const [id, max] of [["scan-row", 4], ["scan-start", 18], ["scan-size", 18]])
-  for (let i = 1; i <= max; i++) $(id).add(new Option(i, i));
+for (const [id, max, step] of [["scan-row", 4, 1], ["scan-start", 18.5, .5], ["scan-size", 18, 1]])
+  for (let i = 1; i <= max; i += step) $(id).add(new Option(fmt(i), i));
 scan.onkeydown = e => e.stopPropagation();
 scan.onclose = () => {
   stopScan();
@@ -7097,6 +7213,7 @@ $("scan-edit").onfocusin = e => { if (scanRunning && e.target.matches("input")) 
 $("scan-edit").onsubmit = e => {
   e.preventDefault(); pauseScan();
   const item = { ref: scanRef($("scan-ref").value), r: +$("scan-r").value - 1, s: +$("scan-s").value - 1, w: +$("scan-w").value };
+  if (item.w < .5 || item.w > 4 || halfModule(item.w) !== item.w) return scanError("Largeur attendue : 0,5 à 4 M par pas de 0,5 M.");
   if (!scanCatalog.has(item.ref) && !/^[A-Z0-9][A-Z0-9.-]{2,23}$/.test(item.ref)) return scanError("Référence invalide : utilisez lettres, chiffres, tirets ou points.");
   if (item.s + item.w > 18 || scanItems.some(p => p !== scanSelection && overlaps(item, p))) return scanError("Emplacement occupé ou au-delà du module 18.");
   if (scanSelection) Object.assign(scanSelection, item, { checked: true });
