@@ -5376,6 +5376,7 @@ addEventListener("keydown", e => { if (e.key === "Escape" && !$("renderpop").hid
 new ResizeObserver(resize).observe(stage);
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
 renderer.setAnimationLoop(() => {
+  if (scan.open) return;
   const k = reduce ? 1 : drag ? 0.35 : 0.14;
   products.forEach(p => p.group.position.lerp(p.target, k));
   testTick(performance.now()); xmasTick(performance.now()); invTick(performance.now()); oursTick(performance.now()); snkTick(performance.now());
@@ -6583,7 +6584,7 @@ function editScan(item, r, s) {
   $("scan-r").value = r + 1;
   $("scan-s").value = s + 1;
   $("scan-w").value = item?.w || 1;
-  $("scan-save").textContent = item?.photo ? "Valider" : item ? "Modifier" : "Ajouter";
+  $("scan-save").textContent = item?.photo ? (!item.checked && scanItems.some(p => p !== item && p.photo && !p.checked) ? "Valider et continuer" : "Valider") : item ? "Modifier" : "Ajouter";
   $("scan-delete").disabled = !item;
   scanWidth();
 }
@@ -6627,7 +6628,12 @@ function drawScan() {
     image.alt = `Étiquette rail ${p.r + 1} module ${p.s + 1}`;
     button.append(image, `R${p.r + 1} · M${fmt(p.s + 1)} · ${p.ref || "?"} · ${fmt(p.w)} M${p.checked ? " ✓" : ""}`);
     button.classList.toggle("checked", !!p.checked);
-    button.onclick = () => { pauseScan(); editScan(p, p.r, p.s); $("scan-ref").focus(); };
+    button.onclick = () => {
+      if (scanRunning) pauseScan();
+      editScan(p, p.r, p.s);
+      $("scan-edit").scrollIntoView({ block: "nearest" });
+      if (!p.ref) $("scan-ref").focus();
+    };
     review.append(button);
   }
   $("scan-check").textContent = pending.length ? `${pending.length} étiquette(s) à vérifier. Les propositions combinent lecture et comparaison visuelle avec 9 références types. Vérifiez la référence et la largeur avant validation. « ? » : saisissez la référence ou retirez la détection.` : "";
@@ -6805,8 +6811,13 @@ function blueMarks(frame, calibrated) {
     const peers = marks.filter(p => p.standard && Math.abs(p.y - mark.y) < mark.thickness * 4 &&
       Math.abs(p.thickness - mark.thickness) < mark.thickness * .55);
     const scales = peers.map(p => p.bar / .35).sort((a,b) => a - b);
-    const scale = scales[Math.floor(scales.length / 2)] || mark.thickness / .08;
-    const nominal = halfModule(mark.bar / scale + .66);
+    const vertical = mark.thickness / .09;
+    const scale = scales.length ? (scales[Math.floor(scales.length / 2)] + vertical) / 2 : vertical;
+    // La zone du logo est de taille constante, même si le trait couvre plusieurs modules.
+    const neighbor = peers.filter(p => p.x > mark.x).sort((a,b) => a.x - b.x)[0];
+    const logo = neighbor && neighbor.x - mark.x - mark.bar;
+    const local = logo > .49 * scale && logo < .83 * scale ? logo / .66 : scale;
+    const nominal = halfModule(mark.bar / local + .66);
     const longPitch = nominal >= 1.5 ? mark.bar / (nominal - .66) : scale;
     const pitch = calibrated || (mark.standard ? mark.bar / .35 : longPitch);
     if (pitch < width / 14 || pitch > width * .55 || mark.thickness < pitch * .035 || mark.thickness > pitch * .14) continue;
@@ -6870,7 +6881,36 @@ function railMotion(state, { data, width, height }) {
   }
   return shift * 4;
 }
-function trackRail(state, marks, height, motion) {
+// Recaler la bande entière entre deux images, y compris sans logo lisible.
+function scanShift(previous, frame, y, pitch, motion) {
+  const { width, height, data } = frame;
+  if (!previous || previous.length !== data.length || Math.abs(motion) > pitch) return 0;
+  const range = 2 * Math.floor(Math.min(width * .30, pitch * .95) / 2);
+  const top = Math.max(0, Math.round(y - .2 * pitch)), bottom = Math.min(height, Math.round(y + 1.5 * pitch));
+  let best = Infinity, shift = 0;
+  for (let dy = -motion - 6; dy <= -motion + 6; dy += 3) {
+    for (let dx = -range; dx <= range; dx += 2) {
+      let error = 0, n = 0;
+      for (let row = top; row < bottom; row += 6) {
+        if (row + dy < 0 || row + dy >= height) continue;
+        for (let col = Math.max(0, -dx); col < Math.min(width, width - dx); col += 8) {
+          const i = 4 * (row * width + col) + 1;
+          error += Math.abs(previous[i] - data[i + 4 * (dy * width + dx)]);
+          n++;
+        }
+      }
+      const score = error / n + Math.abs(dx) * .018;
+      if (score < best) { best = score; shift = dx; }
+    }
+  }
+  return shift;
+}
+function trackRail(state, marks, height, motion, frame) {
+  if (state.last) {
+    const anchor = state.last[0];
+    state.dx += scanShift(state.previous, frame, anchor.y - state.scroll, anchor.pitch, motion);
+  }
+  state.previous = frame.data;
   state.scroll = (state.scroll || 0) + motion;
   // Regrouper les repères alignés, même avec une légère perspective.
   const groups = marks.map(a => marks.filter(b => Math.abs(a.y - b.y) < .25 * a.pitch &&
@@ -6887,28 +6927,32 @@ function trackRail(state, marks, height, motion) {
   // La distance entre traits successifs mesure les modules, y compris les places vides.
   line[0].slot = 0;
   for (let i = 1; i < line.length; i++) {
-    const a = line[i - 1], b = line[i], distance = (b.x - a.x) * 2 / (a.pitch + b.pitch);
+    const a = line[i - 1], b = line[i];
+    const pitch = b.pitch < .8 * a.pitch ? a.pitch : a.pitch * .85 + b.pitch * .15;
+    const distance = (b.x - a.x) / pitch;
     if (distance < .35) return [];
     const adjacent = Math.abs(distance - a.modules) < .31;
-    b.slot = a.slot + (adjacent ? a.modules : halfModule(distance));
+    b.slot = a.slot + (adjacent ? a.modules : Math.max(a.modules, halfModule(distance)));
   }
   let offset = state.start;
   if (state.last) {
     const votes = new Map();
-    const predicted = state.dx || 0;
+    const predicted = state.dx;
     for (const a of state.last) for (const b of line) {
       const residual = Math.abs(b.x - a.x - predicted);
-      if (residual > a.pitch * .83) continue;
+      if (residual > a.pitch * .42) continue;
       const shift = a.slot - b.slot;
-      votes.set(shift, (votes.get(shift) || 0) + 1 - .8 * residual / a.pitch);
+      if (shift >= 0) votes.set(shift, (votes.get(shift) || 0) + 1 - residual / a.pitch);
     }
-    if (!votes.size) { state.dx = 0; return []; }
+    if (!votes.size) return [];
     offset = [...votes].sort((a, b) => b[1] - a[1])[0][0];
-    const pairs = line.map(b => [b, state.last.find(a => a.slot === offset + b.slot)]).filter(([, a]) => a);
-    const dx = pairs.reduce((total, [b, a]) => total + b.x - a.x, 0) / pairs.length;
-    state.dx = Math.max(-.45 * line[0].pitch, Math.min(.45 * line[0].pitch, .65 * dx + .35 * predicted));
+    for (const b of line) {
+      const prior = state.last.find(a => Math.abs(b.x - a.x - predicted) < .24 * a.pitch);
+      if (prior) b.slot = prior.slot - offset;
+    }
   }
   for (const mark of line) mark.slot += offset;
+  state.dx = 0;
   state.last = line;
   state.scroll = 0;
   return line;
@@ -6937,33 +6981,61 @@ function scanCrop(source, mark, scale) {
     let v = gray[i];
     if (i >= 312 && i < gray.length - 312 && i % 156 >= 2 && i % 156 < 154) {
       const edge = v - (gray[i - 2] + gray[i + 2] + gray[i - 312] + gray[i + 312]) / 4;
-      quality += Math.abs(edge);
+      if (i % 156 > 10 && i % 156 < 135 && i > 780 && i < 5460) quality += Math.abs(edge);
       v += .75 * edge;
     }
     pixels[4 * i] = pixels[4 * i + 1] = pixels[4 * i + 2] = 45 + 230 * (v - dark) / range;
   }
   ctx.putImageData(image, 9, 8);
+  const box = scanTextBounds(canvas);
+  if (box) {
+    const { x0, x1, y0, y1 } = box;
+    ctx.fillRect(0, 0, x0 - 1, 56);
+    ctx.fillRect(x1 + 2, 0, 174, 56);
+    ctx.fillRect(0, 0, 174, y0 - 1);
+    ctx.fillRect(0, y1 + 2, 174, 56);
+  } else quality *= .25;
   return { canvas, quality };
+}
+// Garder la ligne centrale : le joint, le bas du logo et le calibre parasitent l’OCR.
+function scanTextBounds(canvas) {
+  const ctx = canvas.getContext("2d"), data = ctx.getImageData(0, 0, 174, 56).data;
+  const rows = new Uint8Array(56), cols = new Uint8Array(174);
+  for (let y = 8; y < 48; y++) for (let x = 14; x < 150; x++)
+    if (data[(174 * y + x) * 4] < 150) rows[y]++;
+  let y0 = 28, y1 = 28;
+  while (rows[y0 - 1] > 11) y0--;
+  while (rows[y1 + 1] > 11) y1++;
+  for (let x = 9; x < 159; x++) for (let y = y0; y <= y1; y++)
+    if (data[(174 * y + x) * 4] < 150) cols[x]++;
+  let x0 = 9, x1 = 158;
+  while (x0 < x1 && cols[x0] < 5) x0++;
+  while (x1 > x0 && cols[x1] < 5) x1--;
+  if (x0 < 15) {
+    let end = x0;
+    while (cols[end] >= 5) end++;
+    if (end - x0 <= 6 && !cols.slice(end, end + 5).some(v => v >= 5)) {
+      x0 = end;
+      while (x0 < x1 && cols[x0] < 5) x0++;
+    }
+  }
+  if (x1 - x0 < 65 || y1 - y0 < 12) return null;
+  return { data, x0, x1, y0, y1 };
 }
 // Comparer les silhouettes des textes, sans dépendre de leur taille dans la vidéo.
 function scanShape(canvas) {
-  const ctx = canvas.getContext("2d"), data = ctx.getImageData(0, 0, 174, 56).data;
-  let x0 = 174, x1 = 0, y0 = 56, y1 = 0;
-  for (let x = 9; x < 158; x++) {
-    let ink = 0;
-    for (let y = 13; y < 47; y++) if (data[(174 * y + x) * 4] < 150) ink++;
-    if (ink > 4) { x0 = Math.min(x0, x); x1 = x; }
-  }
-  for (let y = 11; y < 48; y++) {
-    let ink = 0;
-    for (let x = x0; x <= x1; x++) if (data[(174 * y + x) * 4] < 150) ink++;
-    if (ink > 12) { y0 = Math.min(y0, y); y1 = y; }
-  }
-  if (x1 - x0 < 65 || y1 - y0 < 12) return null;
+  const box = scanTextBounds(canvas);
+  if (!box) return null;
+  const { data, x0, x1, y0, y1 } = box;
   const shape = new Float32Array(48 * 10);
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-    const i = Math.floor((y - y0) * 10 / (y1 - y0 + 1)) * 48 + Math.floor((x - x0) * 48 / (x1 - x0 + 1));
-    shape[i] += 255 - data[4 * (174 * y + x)];
+    const u = (x - x0) * 47 / (x1 - x0), v = (y - y0) * 9 / (y1 - y0);
+    const i = Math.floor(v) * 48 + Math.floor(u), dx = u % 1, dy = v % 1;
+    const ink = 255 - data[4 * (174 * y + x)];
+    shape[i] += ink * (1 - dx) * (1 - dy);
+    if (dx) shape[i + 1] += ink * dx * (1 - dy);
+    if (dy) shape[i + 48] += ink * (1 - dx) * dy;
+    if (dx && dy) shape[i + 49] += ink * dx * dy;
   }
   const norm = Math.hypot(...shape);
   return shape.map(v => v / norm);
@@ -6975,9 +7047,9 @@ function suggestScan(canvas, modules) {
     sample.width = 174; sample.height = 56;
     const ctx = sample.getContext("2d", { willReadFrequently: true });
     for (const ref of ["MFN702", "MFN710", "MFN716", "MFN720", "MFN732", "MFS710", "MFS716", "CDA743F", "CDC742F"]) {
-      for (const space of ["", " "]) {
+      for (const weight of ["normal", "bold"]) for (const space of ["", " "]) {
         ctx.fillStyle = "white"; ctx.fillRect(0, 0, 174, 56);
-        ctx.fillStyle = "black"; ctx.font = "bold 30px Arial";
+        ctx.fillStyle = "black"; ctx.font = `${weight} 30px Arial`;
         ctx.fillText(ref.slice(0, 3) + space + ref.slice(3), 12, 40, 140);
         scanPatterns.push({ ref, modules: ref.startsWith("CD") ? 2 : 1, shape: scanShape(sample) });
       }
@@ -6999,7 +7071,7 @@ function updateSuggestion(track) {
   const votes = new Map();
   for (const sample of track.best) {
     const match = sample.match;
-    if (match && match.score >= .69) votes.set(match.ref, (votes.get(match.ref) || 0) + 1);
+    if (match && match.score >= .75) votes.set(match.ref, (votes.get(match.ref) || 0) + 1);
   }
   const leaders = [...votes].sort((a, b) => b[1] - a[1]);
   const visual = leaders.length && leaders[0][1] >= 3 && leaders[0][1] > (leaders[1]?.[1] || 0) ? leaders[0][0] : "";
@@ -7016,7 +7088,7 @@ function sweepFrame(ctx) {
   ctx.drawImage(video, 0, 0, width, height);
   const frame = ctx.getImageData(0, 0, width, height);
   sweep.calibrated = !!scanPitch;
-  const marks = trackRail(sweep, blueMarks(frame, scanPitch), height, railMotion(sweep, frame));
+  const marks = trackRail(sweep, blueMarks(frame, scanPitch), height, railMotion(sweep, frame), frame);
   const overlay = $("scan-overlay");
   if (overlay.width !== width || overlay.height !== height) {
     overlay.width = width; overlay.height = height;
@@ -7058,7 +7130,13 @@ function sweepFrame(ctx) {
     const measured = track.item?.w || track.modules;
     pen.strokeRect(x - .065 * pitch, y - .07 * pitch, measured * pitch, .34 * pitch);
     pen.fillStyle = pen.strokeStyle; pen.font = "bold 14px Arial";
-    pen.fillText(`${joints.length >= 3 || referenceWidth(track.item?.ref) ? "" : "≈ "}${fmt(measured)} M`, x, y - .1 * pitch);
+    const tag = `${joints.length >= 3 || referenceWidth(track.item?.ref) ? "" : "≈ "}${fmt(measured)} M`;
+    const labelWidth = Math.min(width - x, measured * pitch - 2);
+    pen.fillStyle = "#102238dd";
+    pen.fillRect(x - 2, y - .1 * pitch - 34, labelWidth + 2, 35);
+    pen.fillStyle = pen.strokeStyle;
+    pen.fillText(track.item?.ref || "…", x, y - .1 * pitch - 19, labelWidth);
+    pen.fillText(tag, x, y - .1 * pitch - 3, labelWidth);
     if (track.item?.checked || (track.item && !track.item.photo)) continue;
     const sample = scanCrop(video, { ...mark, modules: measured }, video.videoWidth / width);
     if (track.best.length >= 6 && sample.quality <= track.best[5].quality) continue;
@@ -7216,9 +7294,11 @@ $("scan-edit").onsubmit = e => {
   if (item.w < .5 || item.w > 4 || halfModule(item.w) !== item.w) return scanError("Largeur attendue : 0,5 à 4 M par pas de 0,5 M.");
   if (!scanCatalog.has(item.ref) && !/^[A-Z0-9][A-Z0-9.-]{2,23}$/.test(item.ref)) return scanError("Référence invalide : utilisez lettres, chiffres, tirets ou points.");
   if (item.s + item.w > 18 || scanItems.some(p => p !== scanSelection && overlaps(item, p))) return scanError("Emplacement occupé ou au-delà du module 18.");
+  const reviewing = scanSelection?.photo && !scanSelection.checked;
   if (scanSelection) Object.assign(scanSelection, item, { checked: true });
   else scanItems.push(item);
   scanError(""); resetScanZone();
+  if (reviewing) $("scan-verify").click();
 };
 $("scan-delete").onclick = () => {
   scanItems.splice(scanItems.indexOf(scanSelection), 1);
